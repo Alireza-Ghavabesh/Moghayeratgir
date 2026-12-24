@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نتیجه‌ی پردازش — {{ batch.id[:8] }}</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="site">
+    <div class="site-header-inner">
+        <div class="brand">
+            <h1>نتیجه‌ی پردازش</h1>
+            <p>گروه کاری: {{ batch.id }}</p>
+        </div>
+        <nav class="nav-links">
+            <a href="/">شروع دوباره</a>
+            <a href="/history">تاریخچه</a>
+        </nav>
+    </div>
+</header>
+
+<main class="container">
+    <a href="/" class="back-link">← بازگشت به صفحه‌ی اصلی</a>
+
+    <div class="stat" style="margin-top:18px">
+        <div class="stat-item">
+            <div class="num">{{ uploads|length }}</div>
+            <div class="lbl">فایل پردازش‌شده</div>
+        </div>
+        <div class="stat-item">
+            <div class="num">{{ uploads | sum(attribute='row_count') }}</div>
+            <div class="lbl">کل ردیف استخراج‌شده</div>
+        </div>
+        <div class="stat-item">
+            <div class="num">{{ uploads | selectattr('status','equalto','done') | list | length }}</div>
+            <div class="lbl">موفق</div>
+        </div>
+        <div class="stat-item">
+            <div class="num">{{ uploads | selectattr('status','equalto','failed') | list | length }}</div>
+            <div class="lbl">ناموفق</div>
+        </div>
+    </div>
+
+    <div class="meta-strip">
+        {% set bank_name = bank_map.get(batch.bank_code, batch.bank_code) %}
+        <b>بانک:</b> {{ bank_name }}
+        &nbsp; | &nbsp; <b>وضعیت:</b>
+        {% if batch.status == 'done' %}<span class="chip chip-done">موفق</span>
+        {% elif batch.status == 'partial' %}<span class="chip chip-partial">جزئی</span>
+        {% elif batch.status == 'failed' %}<span class="chip chip-failed">ناموفق</span>
+        {% else %}<span class="chip chip-processing">در حال پردازش</span>{% endif %}
+    </div>
+
+    <div class="table-wrap">
+        <table class="data">
+            <thead>
+                <tr>
+                    <th>فایل</th>
+                    <th>وضعیت</th>
+                    <th>ردیف‌ها</th>
+                    <th>صفحات</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for u in uploads %}
+                <tr>
+                    <td>
+                        <b>{{ u.original_filename }}</b>
+                        {% if u.error %}<div class="small" style="color:#b91c1c">{{ u.error }}</div>{% endif %}
+                    </td>
+                    <td>
+                        {% if u.status == 'done' %}<span class="chip chip-done">موفق</span>
+                        {% elif u.status == 'failed' %}<span class="chip chip-failed">ناموفق</span>
+                        {% elif u.status == 'processing' %}<span class="chip chip-processing">در حال پردازش</span>
+                        {% else %}<span class="chip chip-partial">{{ u.status }}</span>{% endif %}
+                    </td>
+                    <td>{{ u.row_count }}</td>
+                    <td>{{ u.page_count }}</td>
+                    <td style="text-align:left">
+                        {% if u.status == 'done' %}
+                            <a href="/uploads/{{ u.id }}" class="btn btn-ghost" style="padding:8px 16px; font-size:0.85rem">پیش‌نمایش</a>
+                            <a href="/uploads/{{ u.id }}/download.xlsx" class="btn btn-primary" style="padding:8px 16px; font-size:0.85rem">دانلود اکسل</a>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</main>
+
+<footer class="site">داده‌ها بدون حذف، فقط به‌صورت فقط-افزودن نگه داشته می‌شوند</footer>
+</body>
+</html>

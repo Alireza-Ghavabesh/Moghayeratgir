@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>پیش‌نمایش — {{ upload.original_filename }}</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="site">
+    <div class="site-header-inner">
+        <div class="brand">
+            <h1>پیش‌نمایش داده‌ها</h1>
+            <p>{{ bank_name }}</p>
+        </div>
+        <nav class="nav-links">
+            <a href="/">صفحه‌ی اصلی</a>
+            <a href="/batches/{{ upload.batch_id }}">گروه کاری</a>
+        </nav>
+    </div>
+</header>
+
+<main class="container">
+    <a href="/batches/{{ upload.batch_id }}" class="back-link">← بازگشت به نتایج پردازش</a>
+
+    <div class="meta-strip" style="margin-top:18px">
+        <b>فایل:</b> {{ upload.original_filename }} &nbsp; | &nbsp;
+        <b>بانک:</b> {{ bank_name }} &nbsp; | &nbsp;
+        <b>صفحات:</b> {{ upload.page_count }} &nbsp; | &nbsp;
+        <b>ردیف‌ها:</b> {{ data_rows|length }}
+    </div>
+
+    {% if totals_rows %}
+    <div class="stat">
+        {% for t in totals_rows %}
+        {% for k, v in t.items() if k != 'kind' %}
+        <div class="stat-item">
+            <div class="num">{{ "%s" | format('{:,}'.format(v) if v is not none else '—') }}</div>
+            <div class="lbl">{{ k }}</div>
+        </div>
+        {% endfor %}
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if data_rows %}
+    <div class="table-wrap">
+        <table class="data">
+            <thead>
+                <tr>
+                    {% for key, label in columns %}
+                    <th>{{ label }}</th>
+                    {% endfor %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in data_rows %}
+                <tr>
+                    {% for key, label in columns %}
+                    <td>
+                        {% set v = row.get(key) %}
+                        {% if v is not none %}
+                            {% if v is number %}
+                                <span class="mono">{{ "{:,}".format(v) }}</span>
+                            {% else %}
+                                {{ v }}
+                            {% endif %}
+                        {% endif %}
+                    </td>
+                    {% endfor %}
+                </tr>
+                {% endfor %}
+                {% for totals_row in totals_rows %}
+                <tr class="totals">
+                    {% for key, label in columns %}
+                    <td>
+                        {% set v = totals_row.get(key) %}
+                        {% if v is not none %}
+                            {% if v is number %}
+                                <span class="mono">{{ "{:,}".format(v) }}</span>
+                            {% else %}
+                                {{ v }}
+                            {% endif %}
+                        {% endif %}
+                    </td>
+                    {% endfor %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="msg msg-error">هیچ داده‌ای استخراج نشد.</div>
+    {% endif %}
+
+    <div class="actions">
+        <a href="/uploads/{{ upload.id }}/download.xlsx" class="btn btn-primary">دانلود اکسل (.xlsx)</a>
+        <a href="/" class="btn btn-ghost">بازگشت</a>
+    </div>
+</main>
+
+<footer class="site">تمامی داده‌ها بدون حذف، فقط اضافه‌شده‌اند</footer>
+</body>
+</html>

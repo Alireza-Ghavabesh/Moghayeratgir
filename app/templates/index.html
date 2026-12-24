@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>سامانه‌ی تبدیل گزارشات بانکی</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="site">
+    <div class="site-header-inner">
+        <div class="brand">
+            <h1>سامانه‌ی تبدیل گزارشات بانکی</h1>
+            <p>PDFهای بانک شما را به اکسل تبدیل کنید</p>
+        </div>
+        <nav class="nav-links">
+            <a href="/">صفحه‌ی اصلی</a>
+            <a href="/history">تاریخچه‌ی پردازش‌ها</a>
+        </nav>
+    </div>
+</header>
+
+<main class="container">
+    <div class="hero">
+        <h2>تبدیل گزارش بانکی به اکسل</h2>
+        <p class="sub">نوع بانک را انتخاب کنید، فایل‌های PDF را انتخاب کنید و «شروع» بزنید. خروجی: فایل اکسل به ازای هر PDF.</p>
+
+        {% if error %}
+        <div class="msg msg-error">{{ error }}</div>
+        {% endif %}
+
+        <form method="post" action="/extract" enctype="multipart/form-data" id="upload-form">
+            <div class="bank-select-row">
+                <div>
+                    <label class="field-label" for="bank">نوع بانک</label>
+                    <select id="bank" name="bank_code" required>
+                        <option value="" disabled selected>بانک را انتخاب کنید…</option>
+                        {% for b in banks %}
+                        <option value="{{ b.code }}">{{ b.name_fa }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label class="field-label" for="files">فایل‌های PDF</label>
+                    <span class="small">می‌توانید چند فایل را انتخاب کنید (برای هر فایل یک اکسل جدا ساخته می‌شود)</span>
+                </div>
+            </div>
+
+            <label class="dropzone" for="files" id="dropzone">
+                <span class="big">فایل‌های PDF را اینجا رها کنید یا کلیک کنید</span>
+                <span class="small">فقط فایل‌های .pdf • حداکثر ۲۰ مگابایت به ازای هر فایل</span>
+                <input type="file" id="files" name="files" accept="application/pdf" multiple required>
+            </label>
+
+            <button type="submit" class="btn btn-primary" id="submit-btn">
+                شروع تبدیل
+            </button>
+        </form>
+    </div>
+
+    <div class="meta-strip" style="margin-top:18px">
+        <b>بانک‌های پشتیبانی‌شده:</b>
+        {% for b in banks %}
+            <span class="chip chip-processing" style="margin-left:6px">{{ b.name_fa }}</span>
+        {% endfor %}
+        <div style="margin-top:10px" class="small">
+            بانک جدیدی اضافه می‌شود؟ کافی است فایل آن بانک را برایم بفرستید تا با آن آشنا شوم و پشتیبانی از آن را به برنامه اضافه کنیم.
+        </div>
+    </div>
+</main>
+
+<footer class="site">
+    بدون حذف هیچ داده‌ای — تمامی سابقه‌ها به‌صورت فقط-افزودن نگه داشته می‌شوند.
+</footer>
+
+<script>
+    const dz = document.getElementById('dropzone');
+    const input = document.getElementById('files');
+    ['dragenter', 'dragover'].forEach(evt => dz.addEventListener(evt, (e) => {
+        e.preventDefault(); dz.classList.add('dragover');
+    }));
+    ['dragleave', 'drop'].forEach(evt => dz.addEventListener(evt, () => dz.classList.remove('dragover')));
+    dz.addEventListener('drop', (e) => {
+        e.preventDefault();
+        if (e.dataTransfer && e.dataTransfer.files) {
+            input.files = e.dataTransfer.files;
+        }
+    });
+    const form = document.getElementById('upload-form');
+    const btn = document.getElementById('submit-btn');
+    form.addEventListener('submit', () => {
+        btn.disabled = true;
+        btn.textContent = 'در حال پردازش…';
+    });
+</script>
+</body>
+</html>
