@@ -18,6 +18,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
+from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
 
@@ -50,6 +51,9 @@ async def lifespan(app):
 
 
 app = FastAPI(title="تبدیل‌دهنده‌ی گزارشات بانکی", lifespan=lifespan)
+
+# Static assets (CSS, fonts, favicon)
+app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
 
 # ---------------------------------------------------------------------------
