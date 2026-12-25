@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>سامانه‌ی تبدیل گزارشات بانکی</title>
+    <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="site">
+    <div class="site-header-inner">
+        <div class="brand">
+            <h1>سامانه‌ی تبدیل گزارشات بانکی</h1>
+            <p>PDFهای بانک شما را به اکسل تبدیل کنید</p>
+        </div>
+        <nav class="nav-links">
+            <a href="/">صفحه‌ی اصلی</a>
+            <a href="/history">تاریخچه‌ی پردازش‌ها</a>
+        </nav>
+    </div>
+</header>
+
+<main class="container">
+    <div class="hero">
+        <h2>تبدیل گزارش بانکی به اکسل</h2>
+        <p class="sub">نوع بانک را انتخاب کنید، فایل‌های PDF را رها کنید و «شروع» بزنید. خروجی: فایل اکسل به ازای هر PDF.</p>
+        <p class="sub" style="color:var(--gold); font-weight:700; background:rgba(240,180,41,0.12); border:1px solid rgba(240,180,41,0.3); border-radius:10px; padding:9px 14px;">همه‌ی فایل‌های یک گروه کاری باید مربوط به همین بانک باشند — هر بانک تنظیمات استخراج مخصوص خودش را دارد.</p>
+
+        {% if error %}
+        <div class="msg msg-error">{{ error }}</div>
+        {% endif %}
+
+        <form method="post" action="/extract" enctype="multipart/form-data" id="upload-form" novalidate>
+            <div class="bank-select-row">
+                <div>
+                    <label class="field-label" for="bank">نوع بانک</label>
+                    <select id="bank" name="bank_code" required>
+                        <option value="" disabled selected>بانک را انتخاب کنید…</option>
+                        {% for b in banks %}
+                        <option value="{{ b.code }}">{{ b.name_fa }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label class="field-label" for="files">فایل‌های PDF</label>
+                    <span class="small">چند فایل را می‌توانید انتخاب کنید (برای هر فایل یک اکسل جدا ساخته می‌شود)</span>
+                </div>
+            </div>
+
+            <div class="dropzone" id="dropzone" aria-label="ناحیه‌ی بارگذاری فایل‌های PDF">
+                <input type="file" id="files" name="files" accept="application/pdf,.pdf" multiple hidden>
+                <div class="dz-scan" aria-hidden="true"></div>
+                <div class="dz-inner">
+                    <div class="dz-ring" aria-hidden="true">
+                        <div class="dz-icon">
+                            <svg viewBox="0 0 64 64" width="52" height="52" fill="none">
+                                <circle cx="32" cy="32" r="30" fill="url(#dz-grad)"/>
+                                <path d="M32 41V23m0 0-8 8m8-8 8 8" stroke="#fff" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+                                <path d="M19 47h26" stroke="#fff" stroke-width="3.6" stroke-linecap="round" opacity="0.8"/>
+                                <defs>
+                                    <linearGradient id="dz-grad" x1="0" y1="0" x2="64" y2="64">
+                                        <stop offset="0" stop-color="#38bdf8"/>
+                                        <stop offset="1" stop-color="#0284c7"/>
+                                    </linearGradient>
+                                </defs>
+                            </svg>
+                        </div>
+                    </div>
+                    <div class="dz-title" id="dz-title">فایل‌های PDF را اینجا رها کنید</div>
+                    <div class="dz-sub">فقط فایل‌های .pdf &nbsp;•&nbsp; حداکثر ۲۰ مگابایت به ازای هر فایل &nbsp;•&nbsp; چند فایل همزمان</div>
+                </div>
+            </div>
+
+            <ul class="file-list" id="file-list" aria-live="polite"></ul>
+
+            <div class="upload-meta" id="upload-meta" hidden>
+                <span id="file-count"></span>
+                <span id="file-total"></span>
+            </div>
+
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary" id="submit-btn" disabled>
+                    <span class="btn-label">شروع تبدیل</span>
+                    <span class="btn-spinner" aria-hidden="true"></span>
+                </button>
+                <div class="form-error" id="form-error" role="alert" hidden></div>
+            </div>
+        </form>
+    </div>
+
+    <div class="meta-strip" style="margin-top:18px">
+        <b>بانک‌های پشتیبانی‌شده:</b>
+        {% for b in banks %}
+            <span class="chip chip-processing" style="margin-left:6px">{{ b.name_fa }}</span>
+        {% endfor %}
+        <div style="margin-top:10px" class="small">
+            بانک جدیدی اضافه می‌شود؟ کافی است فایل آن بانک را برایم بفرستید تا با آن آشنا شوم و پشتیبانی از آن را به برنامه اضافه کنیم.
+        </div>
+    </div>
+</main>
+
+<footer class="site">
+    بدون حذف هیچ داده‌ای — تمامی سابقه‌ها به‌صورت فقط-افزودن نگه داشته می‌شوند.
+</footer>
+
+<script>
+    (function () {
+        'use strict';
+
+        const MAX_BYTES = 20 * 1024 * 1024;
+        const dz = document.getElementById('dropzone');
+        const input = document.getElementById('files');
+        const list = document.getElementById('file-list');
+        const uploadMeta = document.getElementById('upload-meta');
+        const fileCount = document.getElementById('file-count');
+        const fileTotal = document.getElementById('file-total');
+        const formError = document.getElementById('form-error');
+        const form = document.getElementById('upload-form');
+        const btn = document.getElementById('submit-btn');
+        const btnLabel = btn.querySelector('.btn-label');
+
+        let files = [];
+
+        function fmtSize(b) {
+            if (b == null || isNaN(b)) return '';
+            if (b < 1024) return b + ' بایت';
+            if (b < 1024 * 1024) return (b / 1024).toFixed(0) + ' کیلوبایت';
+            return (b / (1024 * 1024)).toFixed(1) + ' مگابایت';
+        }
+
+        function validate(file) {
+            if (!file) return 'فایل معتبر نیست';
+            if (!/\.pdf$/i.test(file.name)) return 'فایل باید PDF باشد: ' + file.name;
+            if (file.size === 0) return 'فایل خالی است: ' + file.name;
+            if (file.size > MAX_BYTES) return 'حجم فایل بیش از ۲۰ مگابایت است: ' + file.name;
+            return null;
+        }
+
+        function syncInput() {
+            // rebuild the FileList for the input (browsers allow programmatic
+            // assignment only via DataTransfer)
+            const dt = new DataTransfer();
+            files.forEach(f => dt.items.add(f));
+            input.files = dt.files;
+        }
+
+        function render() {
+            list.innerHTML = '';
+            let total = 0;
+            files.forEach((f, i) => {
+                total += f.size;
+                const li = document.createElement('li');
+                li.className = 'dz-file';
+
+                const icon = document.createElement('span');
+                icon.className = 'dz-file-icon';
+                icon.setAttribute('aria-hidden', 'true');
+                icon.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none">
+                    <path d="M6 2.5h8.5L19 7.5V21.5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-17a1 1 0 0 1 1-1z"
+                          stroke="#dc2626" stroke-width="1.6" fill="#fee2e2"/>
+                    <path d="M14 3v4.5h4.5" stroke="#dc2626" stroke-width="1.6" fill="none"/>
+                    <circle cx="12" cy="14" r="3.2" fill="#dc2626"/>
+                    <text x="12" y="15.6" text-anchor="middle" font-size="5.5" fill="#fff" font-weight="700">PDF</text>
+                </svg>`;
+                const meta = document.createElement('div');
+                meta.className = 'dz-file-meta';
+                const name = document.createElement('div');
+                name.className = 'dz-file-name';
+                name.textContent = f.name;
+                const sub = document.createElement('div');
+                sub.className = 'dz-file-size';
+                sub.textContent = fmtSize(f.size);
+                meta.appendChild(name);
+                meta.appendChild(sub);
+                const rm = document.createElement('button');
+                rm.type = 'button';
+                rm.className = 'dz-file-remove';
+                rm.setAttribute('aria-label', 'حذف فایل ' + f.name);
+                rm.textContent = '×';
+                rm.addEventListener('click', () => {
+                    files.splice(i, 1);
+                    syncInput();
+                    render();
+                });
+                li.appendChild(icon);
+                li.appendChild(meta);
+                li.appendChild(rm);
+                list.appendChild(li);
+            });
+
+            uploadMeta.hidden = files.length === 0;
+            if (files.length) {
+                fileCount.textContent = files.length + ' فایل انتخاب‌شده';
+                fileTotal.textContent = '| ' + fmtSize(total) + ' کل حجم';
+            }
+            syncInput();
+            btn.disabled = files.length === 0;
+            dz.classList.toggle('dz-filled', files.length > 0);
+        }
+
+        function setError(msg) {
+            if (msg) {
+                formError.hidden = false;
+                formError.textContent = msg;
+            } else {
+                formError.hidden = true;
+                formError.textContent = '';
+            }
+        }
+
+        function addFiles(fileList) {
+            const incoming = Array.from(fileList || []);
+            for (const f of incoming) {
+                if (!files.some(x => x.name === f.name && x.size === f.size)) {
+                    files.push(f);
+                }
+            }
+            setError(null);
+            render();
+        }
+
+        // keep the browser from navigating away on a global drop
+        document.addEventListener('dragover', (e) => e.preventDefault());
+        document.addEventListener('drop', (e) => e.preventDefault());
+
+        ['dragenter', 'dragover', 'pause'].forEach(evt => dz.addEventListener(evt, (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dz.classList.add('dragover');
+        }));
+        ['dragleave', 'drop', 'touchend'].forEach(evt => dz.addEventListener(evt, (e) => {
+            if (evt === 'drop' || e.target === dz || dz.contains(e.target) || true) {
+                e.preventDefault();
+                e.stopPropagation();
+            }
+            dz.classList.remove('dragover');
+        }));
+
+        ['dragleave', 'drop'].forEach(evt => document.addEventListener(evt, () => dz.classList.remove('dragover')));
+
+        dz.addEventListener('drop', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dz.classList.remove('dragover');
+            if (e.dataTransfer && e.dataTransfer.files) {
+                addFiles(e.dataTransfer.files);
+            }
+        });
+
+        input.addEventListener('change', () => {
+            addFiles(input.files);
+            input.value = '';
+        });
+
+        form.addEventListener('submit', (e) => {
+            // client-side validation
+            if (!files.length) {
+                e.preventDefault();
+                setError('لطفاً حداقل یک فایل PDF انتخاب کنید');
+                return;
+            }
+            let bad = null;
+            for (const f of files) {
+                const err = validate(f);
+                if (err) { bad = err; break; }
+            }
+            if (bad) {
+                e.preventDefault();
+                setError(bad);
+                dz.classList.add('dz-shake');
+                setTimeout(() => dz.classList.remove('dz-shake'), 500);
+                return;
+            }
+            if (!document.getElementById('bank').value) {
+                e.preventDefault();
+                setError('نوع بانک را انتخاب کنید');
+                return;
+            }
+            setError(null);
+            btn.disabled = true;
+            btnLabel.textContent = 'در حال پردازش…';
+            btn.classList.add('is-loading');
+        });
+
+        render();
+    })();
+</script>
+</body>
+</html>

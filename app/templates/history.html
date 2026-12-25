@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>تاریخچه‌ی پردازش‌ها</title>
+    <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="site">
+    <div class="site-header-inner">
+        <div class="brand">
+            <h1>تاریخچه‌ی پردازش‌ها</h1>
+            <p>آخرین ۵۰ پردازش انجام‌شده</p>
+        </div>
+        <nav class="nav-links">
+            <a href="/">صفحه‌ی اصلی</a>
+        </nav>
+    </div>
+</header>
+
+<main class="container">
+    {% if uploads %}
+    <div class="table-wrap">
+        <table class="data">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>فایل</th>
+                    <th>بانک</th>
+                    <th>وضعیت</th>
+                    <th>ردیف‌ها</th>
+                    <th>تاریخ آپلود</th>
+                    <th>اقدام</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for u in uploads %}
+                <tr>
+                    <td>{{ u.id }}</td>
+                    <td>{{ u.original_filename }}</td>
+                    <td>{{ bank_map.get(u.bank_code, u.bank_code) }}</td>
+                    <td>
+                        {% if u.status == 'done' %}<span class="chip chip-done">موفق</span>
+                        {% elif u.status == 'failed' %}<span class="chip chip-failed">ناموفق</span>
+                        {% else %}<span class="chip chip-processing">{{ u.status }}</span>{% endif %}
+                    </td>
+                    <td>{{ u.row_count }}</td>
+                    <td class="small">{{ u.uploaded_at }}</td>
+                    <td>
+                        {% if u.status == 'done' %}
+                        <a href="/uploads/{{ u.id }}">پیش‌نمایش</a>
+                        <a class="btn btn-sm" href="/uploads/{{ u.id }}/download.xlsx">دانلود</a>
+                        {% else %}—{% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="msg msg-success">هنوز هیچ فایلی پردازش نشده است.</div>
+    {% endif %}
+</main>
+
+<footer class="site">داده‌ها بدون حذف، فقط اضافه‌شده‌اند</footer>
+</body>
+</html>
