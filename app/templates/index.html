@@ -48,24 +48,27 @@
                 </div>
             </div>
 
-            <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="انتخاب فایل‌های PDF">
+            <div class="dropzone" id="dropzone" aria-label="ناحیه‌ی بارگذاری فایل‌های PDF">
                 <input type="file" id="files" name="files" accept="application/pdf,.pdf" multiple hidden>
+                <div class="dz-scan" aria-hidden="true"></div>
                 <div class="dz-inner">
-                    <div class="dz-icon" aria-hidden="true">
-                        <svg viewBox="0 0 64 64" width="44" height="44" fill="none">
-                            <circle cx="32" cy="32" r="29" fill="url(#dz-grad)"/>
-                            <path d="M32 40V24m0 0-8 8m8-8 8 8" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-                            <path d="M20 46h24" stroke="#fff" stroke-width="3.4" stroke-linecap="round" opacity="0.75"/>
-                            <defs>
-                                <linearGradient id="dz-grad" x1="0" y1="0" x2="64" y2="64">
-                                    <stop offset="0" stop-color="#38bdf8"/>
-                                    <stop offset="1" stop-color="#0284c7"/>
-                                </linearGradient>
-                            </defs>
-                        </svg>
+                    <div class="dz-ring" aria-hidden="true">
+                        <div class="dz-icon">
+                            <svg viewBox="0 0 64 64" width="52" height="52" fill="none">
+                                <circle cx="32" cy="32" r="30" fill="url(#dz-grad)"/>
+                                <path d="M32 41V23m0 0-8 8m8-8 8 8" stroke="#fff" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+                                <path d="M19 47h26" stroke="#fff" stroke-width="3.6" stroke-linecap="round" opacity="0.8"/>
+                                <defs>
+                                    <linearGradient id="dz-grad" x1="0" y1="0" x2="64" y2="64">
+                                        <stop offset="0" stop-color="#38bdf8"/>
+                                        <stop offset="1" stop-color="#0284c7"/>
+                                    </linearGradient>
+                                </defs>
+                            </svg>
+                        </div>
                     </div>
-                    <div class="dz-title">فایل‌های PDF را اینجا رها کنید یا کلیک کنید</div>
-                    <div class="dz-sub">فقط فایل‌های .pdf &nbsp;•&nbsp; حداکثر ۲۰ مگابایت به ازای هر فایل</div>
+                    <div class="dz-title" id="dz-title">فایل‌های PDF را اینجا رها کنید</div>
+                    <div class="dz-sub">فقط فایل‌های .pdf &nbsp;•&nbsp; حداکثر ۲۰ مگابایت به ازای هر فایل &nbsp;•&nbsp; چند فایل همزمان</div>
                 </div>
             </div>
 
@@ -193,6 +196,7 @@
             }
             syncInput();
             btn.disabled = files.length === 0;
+            dz.classList.toggle('dz-filled', files.length > 0);
         }
 
         function setError(msg) {
@@ -219,14 +223,6 @@
         // keep the browser from navigating away on a global drop
         document.addEventListener('dragover', (e) => e.preventDefault());
         document.addEventListener('drop', (e) => e.preventDefault());
-
-        dz.addEventListener('click', () => input.click());
-        dz.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                input.click();
-            }
-        });
 
         ['dragenter', 'dragover', 'pause'].forEach(evt => dz.addEventListener(evt, (e) => {
             e.preventDefault();

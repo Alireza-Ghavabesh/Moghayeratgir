@@ -440,22 +440,24 @@ main.container, .container { animation: fade 0.4s ease-out both; }
     .brand h1 { font-size: 1.12rem; }
 }
 
-/* ---- upload area ------------------------------------------------------------ */
+/* ---- upload area (drag & drop hero) ---------------------------------------- */
 .dropzone {
     position: relative;
     display: block;
     text-align: center;
-    cursor: pointer;
-    border-radius: 20px;
-    background: rgba(255, 255, 255, 0.6);
-    -webkit-backdrop-filter: blur(14px) saturate(1.4);
-    backdrop-filter: blur(14px) saturate(1.4);
-    padding: 34px 26px 30px;
+    cursor: default;
+    border-radius: 26px;
+    background:
+        radial-gradient(130% 80% at 50% -20%, rgba(56, 189, 248, 0.16), transparent 60%),
+        rgba(255, 255, 255, 0.65);
+    -webkit-backdrop-filter: blur(18px) saturate(1.6);
+    backdrop-filter: blur(18px) saturate(1.6);
+    padding: 46px 28px 42px;
     overflow: hidden;
     isolation: isolate;
-    border: 1.6px dashed rgba(91, 107, 138, 0.4);
-    box-shadow: 0 10px 32px rgba(9, 18, 42, 0.10), inset 0 1px 0 rgba(255,255,255,0.7);
-    transition: border-color 0.22s, box-shadow 0.22s, transform 0.22s, background 0.22s;
+    border: 1.8px dashed rgba(56, 130, 180, 0.45);
+    box-shadow: 0 14px 44px rgba(9, 18, 42, 0.12), inset 0 1px 0 rgba(255,255,255,0.75);
+    transition: border-color 0.22s, box-shadow 0.25s, transform 0.25s, background 0.25s;
 }
 
 /* animated gradient sheen */
@@ -476,18 +478,21 @@ main.container, .container { animation: fade 0.4s ease-out both; }
 }
 @keyframes sheen-spin { to { transform: rotate(360deg); } }
 
-.dropzone:hover::before, .dropzone.dragover::before { opacity: 1; }
+.dropzone.dragover::before { opacity: 1; }
 
-.dropzone:hover, .dropzone.dragover {
-    border-color: rgba(34, 211, 238, 0.75);
-    background: rgba(240, 249, 255, 0.78);
-    transform: translateY(-2px);
-    box-shadow: 0 16px 44px rgba(14, 165, 233, 0.22), 0 0 0 6px rgba(14, 165, 233, 0.10), inset 0 1px 0 rgba(255,255,255,0.8);
+.dropzone.dragover {
+    border-color: rgba(34, 211, 238, 0.9);
+    border-style: solid;
+    background: rgba(224, 246, 255, 0.85);
+    transform: translateY(-2px) scale(1.005);
+    box-shadow: 0 22px 60px rgba(14, 165, 233, 0.28), 0 0 0 8px rgba(14, 165, 233, 0.12), inset 0 1px 0 rgba(255,255,255,0.8);
 }
-.dropzone:focus-visible {
-    outline: none;
-    border-color: var(--accent-strong);
-    box-shadow: 0 0 0 4px rgba(14, 165, 233, 0.22);
+.dropzone.dz-filled {
+    border-color: rgba(34, 211, 238, 0.55);
+    background:
+        radial-gradient(130% 80% at 50% -20%, rgba(56, 189, 248, 0.22), transparent 60%),
+        rgba(255, 255, 255, 0.72);
+    box-shadow: 0 14px 44px rgba(9, 18, 42, 0.14), inset 0 1px 0 rgba(255,255,255,0.75), 0 0 0 4px rgba(34, 211, 238, 0.10);
 }
 
 .dropzone.dz-shake { animation: dz-shake 0.45s ease; }
@@ -501,25 +506,65 @@ main.container, .container { animation: fade 0.4s ease-out both; }
 
 .dz-inner { position: relative; z-index: 1; }
 
+/* scanning line that sweeps the hero */
+.dz-scan {
+    position: absolute;
+    left: 12%;
+    right: 12%;
+    bottom: 0;
+    height: 3px;
+    border-radius: 2px;
+    background: linear-gradient(90deg, transparent, #22d3ee, transparent);
+    opacity: 0.65;
+    animation: dz-scan 2.8s ease-in-out infinite;
+    pointer-events: none;
+}
+@keyframes dz-scan {
+    0%, 100% { transform: translateY(0) scaleX(0.6); opacity: 0.25; }
+    50% { transform: translateY(-14px) scaleX(1); opacity: 0.9; }
+}
+
+.dz-ring {
+    position: relative;
+    display: inline-flex;
+    margin-bottom: 18px;
+}
+.dz-ring::before, .dz-ring::after {
+    content: "";
+    position: absolute;
+    inset: -9px;
+    border-radius: 50%;
+    border: 1.5px dashed rgba(2, 132, 199, 0.4);
+    animation: dz-spin 14s linear infinite;
+}
+.dz-ring::after {
+    inset: -19px;
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    animation-duration: 22s;
+    animation-direction: reverse;
+}
+@keyframes dz-spin { to { transform: rotate(360deg); } }
+
 .dz-icon {
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    margin-bottom: 14px;
     animation: dz-float 2.6s ease-in-out infinite;
-    filter: drop-shadow(0 10px 20px rgba(2, 132, 199, 0.35));
+    filter: drop-shadow(0 12px 26px rgba(2, 132, 199, 0.4));
 }
-@keyframes dz-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
-.dropzone.dragover .dz-icon { animation: dz-float 0.8s ease-in-out infinite; }
+@keyframes dz-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+.dropzone.dragover .dz-icon { animation: dz-float 0.9s ease-in-out infinite; filter: drop-shadow(0 14px 30px rgba(2, 132, 199, 0.55)); }
 
 .dz-title {
-    font-size: 1.12rem;
-    font-weight: 700;
+    font-size: 1.3rem;
+    font-weight: 800;
     color: var(--navy);
-    margin-bottom: 4px;
+    margin-bottom: 6px;
+    letter-spacing: -0.2px;
 }
 .dz-sub {
-    font-size: 0.83rem;
+    font-size: 0.84rem;
     color: var(--muted);
 }
 
@@ -622,7 +667,8 @@ main.container, .container { animation: fade 0.4s ease-out both; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 @media (max-width: 720px) {
-    .dropzone { padding: 26px 18px 22px; border-radius: 16px; }
-    .dz-title { font-size: 1rem; }
-    .dz-icon svg { width: 38px; height: 38px; }
+    .dropzone { padding: 34px 18px 30px; border-radius: 20px; }
+    .dz-title { font-size: 1.1rem; }
+    .dz-icon svg { width: 42px !important; height: 42px !important; }
+    .dz-scan { left: 8%; right: 8%; }
 }
