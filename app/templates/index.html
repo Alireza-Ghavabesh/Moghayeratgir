@@ -89,6 +89,133 @@
         </form>
     </div>
 
+    <section class="match-panel" id="match" aria-labelledby="match-title">
+        <span class="match-accent" aria-hidden="true"></span>
+
+        <div class="match-head">
+            <div class="match-head-copy">
+                <span class="match-kicker">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" aria-hidden="true">
+                        <path d="M4 7h11m0 0-3-3m3 3-3 3M20 17H9m0 0 3-3m-3 3 3 3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                    مغایرت‌گیری پرداخت‌ها
+                </span>
+                <h2 id="match-title">مقایسه‌ی دفتر پرداخت با صورت‌حساب بانکی</h2>
+                <p class="sub">اکسل دفتر پرداخت و PDF صورت‌حساب بانک ملت را بارگذاری کنید؛ مبالغ بر اساس «شبا» تطبیق داده می‌شوند و گزارش سه‌دسته‌ای به‌صورت فایل اکسل دریافت می‌کنید.</p>
+            </div>
+            <div class="match-icon" aria-hidden="true">
+                <svg viewBox="0 0 64 64" width="64" height="64" fill="none">
+                    <defs>
+                        <linearGradient id="match-grad" x1="0" y1="0" x2="64" y2="64">
+                            <stop offset="0" stop-color="#38bdf8"/>
+                            <stop offset="1" stop-color="#4f46e5"/>
+                        </linearGradient>
+                    </defs>
+                    <rect x="5" y="5" width="54" height="54" rx="17" fill="url(#match-grad)"/>
+                    <rect x="17" y="18" width="17" height="23" rx="4" fill="#fff"/>
+                    <path d="M21.5 25h8M21.5 30h8M21.5 35h5" stroke="#0284c7" stroke-width="2.2" stroke-linecap="round"/>
+                    <rect x="30" y="25" width="17" height="23" rx="4" fill="#e0f2fe"/>
+                    <path d="M34.5 32h8M34.5 37h8M34.5 42h5" stroke="#0284c7" stroke-width="2.2" stroke-linecap="round"/>
+                    <circle cx="46" cy="18" r="6.5" fill="#f0b429"/>
+                    <path d="m43.2 18 2 2 3.4-3.8" stroke="#1b2e59" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+            </div>
+        </div>
+
+        <ul class="match-legend" aria-label="سه دسته‌ی گزارش">
+            <li class="legend-card legend-warn">
+                <span class="legend-ico" aria-hidden="true">=</span>
+                <span class="legend-txt"><b>دسته ۱ — بدهکار = بستانکار</b><small>مبلغ یکسان در هر دو ستون؛ ثبت و اطلاع‌رسانی</small></span>
+            </li>
+            <li class="legend-card legend-info">
+                <span class="legend-ico" aria-hidden="true">؟</span>
+                <span class="legend-txt"><b>دسته ۲ — برداشت‌های ناشناس</b><small>در صورت‌حساب هست، در دفتر پرداخت نیست</small></span>
+            </li>
+            <li class="legend-card legend-danger">
+                <span class="legend-ico" aria-hidden="true">!</span>
+                <span class="legend-txt"><b>دسته ۳ — پرداخت‌های انجام نشده</b><small>در دفتر پرداخت هست، در صورت‌حساب نیست</small></span>
+            </li>
+        </ul>
+
+        {% if match_error %}
+        <div class="msg msg-error match-alert" role="alert">{{ match_error }}</div>
+        {% endif %}
+
+        <form method="post" action="/match" enctype="multipart/form-data" id="match-form" novalidate>
+            <input type="hidden" name="bank_code" value="melli">
+
+            <div class="match-files">
+                <div class="file-card" id="excel-card">
+                    <input type="file" id="excel-file" name="excel_file"
+                           accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+                    <label class="file-card-body" for="excel-file">
+                        <span class="file-badge file-badge-xls" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="24" height="24" fill="none">
+                                <path d="M6 2.5h8.5L19 7.5V21a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1z" fill="rgba(255,255,255,.16)" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/>
+                                <path d="M14 2.5v5h5" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/>
+                                <path d="m9.3 12.2 5.4 5.6m0-5.6-5.4 5.6" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/>
+                            </svg>
+                        </span>
+                        <span class="file-meta">
+                            <span class="file-kind">فایل اکسل (xlsx)</span>
+                            <span class="file-title">دفتر پرداخت</span>
+                            <span class="file-info" id="excel-file-info">فایلی انتخاب نشده — کلیک کنید یا رها کنید</span>
+                        </span>
+                        <span class="file-action" id="excel-file-action" aria-hidden="true">انتخاب فایل</span>
+                    </label>
+                </div>
+
+                <div class="file-card" id="pdf-card">
+                    <input type="file" id="pdf-file" name="pdf_file" accept="application/pdf,.pdf" hidden>
+                    <label class="file-card-body" for="pdf-file">
+                        <span class="file-badge file-badge-pdf" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="24" height="24" fill="none">
+                                <path d="M6 2.5h8.5L19 7.5V21a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1z" fill="rgba(255,255,255,.16)" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/>
+                                <path d="M14 2.5v5h5" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/>
+                                <path d="M8.6 12.6h6.8M8.6 16.2h6.8" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/>
+                            </svg>
+                        </span>
+                        <span class="file-meta">
+                            <span class="file-kind">فایل PDF</span>
+                            <span class="file-title">صورت‌حساب بانکی</span>
+                            <span class="file-info" id="pdf-file-info">فایلی انتخاب نشده — کلیک کنید یا رها کنید</span>
+                        </span>
+                        <span class="file-action" id="pdf-file-action" aria-hidden="true">انتخاب فایل</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="match-controls">
+                <div class="match-bank">
+                    <span class="field-label">بانک صورت‌حساب</span>
+                    <span class="bank-pill">
+                        <span class="bank-pill-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="20" height="20" fill="none">
+                                <path d="M3 9.4 12 4l9 5.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                                <path d="M5.2 10.8v6.6M9.8 10.8v6.6M14.2 10.8v6.6M18.8 10.8v6.6M3.6 19.6h16.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                            </svg>
+                        </span>
+                        <span class="bank-pill-name">بانک ملت</span>
+                        <span class="bank-pill-tag">پشتیبانی‌شده</span>
+                    </span>
+                </div>
+
+                <div class="match-submit">
+                    <button type="submit" class="btn btn-primary" id="match-submit-btn">
+                        <span class="btn-label">شروع مقایسه و دریافت گزارش</span>
+                        <span class="btn-spinner" aria-hidden="true"></span>
+                    </button>
+                    <span class="match-note">خروجی: فایل اکسل با شیت‌های خلاصه، سه دسته‌ی گزارش و تطبیق‌شده‌ها</span>
+                </div>
+            </div>
+
+            <div class="match-success" id="match-success" role="status" hidden>
+                گزارش ساخته شد و دانلود آغاز شد. اگر دانلود انجام نشد، دوباره روی دکمه بزنید.
+            </div>
+            <div class="form-error match-form-error" id="match-form-error" role="alert" hidden></div>
+        </form>
+    </section>
+
     <div class="meta-strip" style="margin-top:18px">
         <b>بانک‌های پشتیبانی‌شده:</b>
         {% for b in banks %}
@@ -284,6 +411,179 @@
         });
 
         render();
+    })();
+
+    // match form: custom file cards, client-side validation, fetch download
+    (function () {
+        'use strict';
+        const form = document.getElementById('match-form');
+        if (!form) return;
+        const btn = document.getElementById('match-submit-btn');
+        const btnLabel = btn ? btn.querySelector('.btn-label') : null;
+        const errBox = document.getElementById('match-form-error');
+        const okBox = document.getElementById('match-success');
+        const MAX_FILE = 20 * 1024 * 1024;
+        const DEFAULT_INFO = 'فایلی انتخاب نشده — کلیک کنید یا رها کنید';
+
+        function fmtBytes(b) {
+            if (b == null || isNaN(b)) return '';
+            if (b < 1024) return b + ' بایت';
+            if (b < 1024 * 1024) return Math.round(b / 1024) + ' کیلوبایت';
+            return (b / (1024 * 1024)).toFixed(1) + ' مگابایت';
+        }
+
+        function showErr(msg) {
+            okBox.hidden = true;
+            okBox.textContent = '';
+            if (!msg) {
+                errBox.hidden = true;
+                errBox.textContent = '';
+                return;
+            }
+            errBox.hidden = false;
+            errBox.textContent = msg;
+        }
+
+        function showOk(msg) {
+            errBox.hidden = true;
+            errBox.textContent = '';
+            okBox.hidden = false;
+            okBox.textContent = msg;
+        }
+
+        function wire(kind, cardId, inputId, infoId, actionId) {
+            const card = document.getElementById(cardId);
+            const input = document.getElementById(inputId);
+            const info = document.getElementById(infoId);
+            const action = document.getElementById(actionId);
+
+            function render() {
+                const f = input.files && input.files[0];
+                card.classList.toggle('has-file', !!f);
+                info.textContent = f ? (f.name + ' — ' + fmtBytes(f.size)) : DEFAULT_INFO;
+                info.title = f ? f.name : '';
+                action.textContent = f ? 'تغییر فایل' : 'انتخاب فایل';
+            }
+
+            function check(file) {
+                if (!file) return null;
+                if (file.size === 0) return 'فایل «' + file.name + '» خالی است';
+                if (file.size > MAX_FILE) return 'حجم «' + file.name + '» بیشتر از ۲۰ مگابایت است';
+                if (kind === 'excel' && !/\.(xlsx|xlsm)$/i.test(file.name))
+                    return 'فایل دفتر پرداخت باید اکسل با پسوند xlsx باشد';
+                if (kind === 'pdf' && !/\.pdf$/i.test(file.name))
+                    return 'صورت‌حساب باید فایل PDF باشد';
+                return null;
+            }
+
+            function reject(msg) {
+                showErr(msg);
+                card.classList.add('card-error');
+                setTimeout(() => card.classList.remove('card-error'), 900);
+            }
+
+            function accept(file) {
+                const err = check(file);
+                if (err) { reject(err); return; }
+                const dt = new DataTransfer();
+                dt.items.add(file);
+                input.files = dt.files;
+                showErr(null);
+                render();
+            }
+
+            input.addEventListener('change', () => {
+                const f = input.files && input.files[0];
+                const err = check(f);
+                if (err) {
+                    input.value = '';
+                    render();
+                    reject(err);
+                    return;
+                }
+                showErr(null);
+                render();
+            });
+
+            ['dragenter', 'dragover'].forEach(evt => card.addEventListener(evt, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                card.classList.add('dragover');
+            }));
+            ['dragleave', 'dragend'].forEach(evt => card.addEventListener(evt, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                card.classList.remove('dragover');
+            }));
+            card.addEventListener('drop', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                card.classList.remove('dragover');
+                const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+                if (f) accept(f);
+            });
+
+            render();
+            return { input, card, check };
+        }
+
+        const excel = wire('excel', 'excel-card', 'excel-file', 'excel-file-info', 'excel-file-action');
+        const pdf = wire('pdf', 'pdf-card', 'pdf-file', 'pdf-file-info', 'pdf-file-action');
+
+        function resetBtn() {
+            if (!btn) return;
+            btn.disabled = false;
+            btn.classList.remove('is-loading');
+            if (btnLabel) btnLabel.textContent = 'شروع مقایسه و دریافت گزارش';
+        }
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            showErr(null);
+            okBox.hidden = true;
+
+            const fExcel = excel.input.files && excel.input.files[0];
+            const fPdf = pdf.input.files && pdf.input.files[0];
+            if (!fExcel) { showErr('فایل اکسل دفتر پرداخت را انتخاب کنید'); return; }
+            if (!fPdf) { showErr('فایل PDF صورت‌حساب بانکی را انتخاب کنید'); return; }
+            const bad = excel.check(fExcel) || pdf.check(fPdf);
+            if (bad) { showErr(bad); return; }
+
+            btn.disabled = true;
+            btn.classList.add('is-loading');
+            if (btnLabel) btnLabel.textContent = 'در حال مقایسه…';
+
+            try {
+                const res = await fetch(form.action, { method: 'POST', body: new FormData(form) });
+                const ct = (res.headers.get('content-type') || '').toLowerCase();
+                if (res.ok && ct.includes('spreadsheetml')) {
+                    const blob = await res.blob();
+                    let name = 'گزارش_مقایسه.xlsx';
+                    const cd = res.headers.get('content-disposition') || '';
+                    const m = /filename\*=UTF-8''([^;]+)/i.exec(cd);
+                    if (m) {
+                        try { name = decodeURIComponent(m[1]); } catch (_) {}
+                    }
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = name;
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    setTimeout(() => URL.revokeObjectURL(url), 5000);
+                    document.querySelectorAll('.match-alert').forEach(el => el.remove());
+                    showOk('گزارش ساخته شد و دانلود آغاز شد: ' + name);
+                } else {
+                    // سرور با پیام خطا به صفحه برگشته است
+                    window.location.href = (res.url || '/').split('#')[0] + '#match';
+                }
+            } catch (netErr) {
+                showErr('خطا در ارتباط با سرور — لطفاً دوباره تلاش کنید');
+            } finally {
+                resetBtn();
+            }
+        });
     })();
 </script>
 </body>

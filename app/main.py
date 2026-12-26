@@ -30,6 +30,7 @@ from app.db import (
     list_transactions, list_recent_uploads, list_banks,
 )
 from app.extraction import BANKS
+from app.services.match import build_match_xlsx, match_payments, read_ledger_excel
 from app.services.xlsx import build_xlsx
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -70,11 +71,11 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _error_redirect(path: str, message: str):
-    return RedirectResponse(
-        url=f"{path}?error={quote(message)}",
-        status_code=303,
-    )
+def _error_redirect(path: str, message: str, param: str = "error", anchor: str = ""):
+    url = f"{path}?{param}={quote(message)}"
+    if anchor:
+        url += f"#{anchor}"
+    return RedirectResponse(url=url, status_code=303)
 
 
 # ---------------------------------------------------------------------------
@@ -82,12 +83,14 @@ def _error_redirect(path: str, message: str):
 # ---------------------------------------------------------------------------
 
 @app.get("/", response_class=HTMLResponse)
-async def index(request: Request, error: str | None = None):
+async def index(request: Request, error: str | None = None,
+                match_error: str | None = None):
     conn = get_connection()
     banks = list_banks(conn)
     conn.close()
     return templates.TemplateResponse(request, "index.html",
-                                      {"banks": banks, "error": error})
+                                      {"banks": banks, "error": error,
+                                       "match_error": match_error})
 
 
 @app.get("/history", response_class=HTMLResponse)
@@ -188,6 +191,92 @@ async def extract_files(request: Request,
         conn.close()
 
     return RedirectResponse(url=f"/batches/{batch_id}", status_code=303)
+
+
+@app.post("/match")
+async def match_files(bank_code: str = Form("melli"),
+                      excel_file: UploadFile = File(...),
+                      pdf_file: UploadFile = File(...)):
+    """مقایسه‌ی دفتر پرداخت اکسل با صورت‌حساب بانکی PDF بر اساس شبا."""
+    def _match_error(message: str):
+        return _error_redirect("/", message, param="match_error", anchor="match")
+
+    bank = BANKS.get(bank_code)
+    if bank is None:
+        return _match_error("نوع بانک معتبر نیست — لطفاً دوباره انتخاب کنید")
+
+    if not excel_file.filename or not excel_file.filename.lower().endswith((".xlsx", ".xlsm")):
+        return _match_error("فایل اکسل باید با پسوند .xlsx باشد")
+    if not pdf_file.filename or not pdf_file.filename.lower().endswith(".pdf"):
+        return _match_error("فایل صورت‌حساب باید PDF باشد")
+
+    excel_data = await excel_file.read()
+    pdf_data = await pdf_file.read()
+    if not excel_data or not pdf_data:
+        return _match_error("یکی از فایل‌ها خالی است")
+    if len(excel_data) > config.MAX_UPLOAD_BYTES or len(pdf_data) > config.MAX_UPLOAD_BYTES:
+        return _match_error("حجم یکی از فایل‌ها بیش از حد مجاز (۲۰ مگابایت) است")
+
+    # ذخیره‌ی فقط-افزودنی (مثل بقیه‌ی آپلودها — هرگز بازنویسی نمی‌شود)
+    config.UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+    uid = uuid.uuid4().hex[:8]
+    excel_original = safe_filename(excel_file.filename)
+    pdf_original = safe_filename(pdf_file.filename)
+    excel_path = config.UPLOADS_DIR / f"match_{uid}_{excel_original}"
+    pdf_path = config.UPLOADS_DIR / f"match_{uid}_{pdf_original}"
+    excel_path.write_bytes(excel_data)
+    pdf_path.write_bytes(pdf_data)
+
+    tmp_dir = config.UPLOADS_DIR / ".tmp"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    tmp_xlsx = tmp_dir / f"match_{uid}.xlsx"
+
+    try:
+        ledger_rows = read_ledger_excel(str(excel_path))
+        pdf_result = bank.extract(str(pdf_path))
+        match = match_payments(ledger_rows, pdf_result)
+        build_match_xlsx(match, str(tmp_xlsx), excel_original, pdf_original)
+    except Exception as e:
+        logger.exception("matching failed")
+        try:
+            tmp_xlsx.unlink(missing_ok=True)
+        except Exception:
+            pass
+        return _match_error("خطا در مقایسه‌ی فایل‌ها: " + str(e))
+
+    logger.info("match done: excel=%s pdf=%s both=%d unknown=%d unpaid=%d matched=%d",
+                excel_original, pdf_original,
+                len(match.both_debit_credit),
+                len(match.unknown_withdrawals), len(match.unpaid_payments),
+                len(match.matched))
+    if match.both_debit_credit:
+        logger.warning(
+            "match: %d PDF row(s) have equal debit & credit — see category 1 in the report",
+            len(match.both_debit_credit),
+        )
+
+    def _iter(path: Path):
+        try:
+            with open(path, "rb") as fh:
+                while True:
+                    chunk = fh.read(1 << 16)
+                    if not chunk:
+                        break
+                    yield chunk
+        finally:
+            try:
+                path.unlink()
+            except Exception:
+                logger.warning("could not remove temp match xlsx %s", path)
+
+    download_name = f"گزارش_مقایسه_{Path(excel_original).stem}.xlsx"
+    return StreamingResponse(
+        _iter(tmp_xlsx),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition":
+                 f'attachment; filename="match_report_{uid}.xlsx"; '
+                 f"filename*=UTF-8''{quote(download_name)}"},
+    )
 
 
 @app.get("/batches/{batch_id}", response_class=HTMLResponse)
