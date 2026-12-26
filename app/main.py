@@ -8,6 +8,7 @@ SQLite file — appending only; nothing is ever deleted or overwritten.
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import re
@@ -19,7 +20,9 @@ from urllib.parse import quote
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import (
+    HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse,
+)
 from fastapi.templating import Jinja2Templates
 
 from app import config
@@ -30,7 +33,11 @@ from app.db import (
     list_transactions, list_recent_uploads, list_banks,
 )
 from app.extraction import BANKS
-from app.services.match import build_match_xlsx, match_payments, read_ledger_excel
+from app.extraction.detect import extract_bank_pdf
+from app.services.match import (
+    build_match_xlsx, match_payments, pdf_source_summary, read_ledger_excel,
+    unify_pdf_rows,
+)
 from app.services.xlsx import build_xlsx
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -193,39 +200,76 @@ async def extract_files(request: Request,
     return RedirectResponse(url=f"/batches/{batch_id}", status_code=303)
 
 
+MAX_MATCH_PDF_FILES = 30
+
+
 @app.post("/match")
-async def match_files(bank_code: str = Form("melli"),
+async def match_files(request: Request,
+                      bank_code: str = Form("melli"),
                       excel_file: UploadFile = File(...),
-                      pdf_file: UploadFile = File(...)):
-    """مقایسه‌ی دفتر پرداخت اکسل با صورت‌حساب بانکی PDF بر اساس شبا."""
+                      pdf_files: list[UploadFile] = File(default=[]),
+                      pdf_file: UploadFile | None = File(default=None)):
+    """مقایسه‌ی دفتر پرداخت اکسل با صورت‌حساب PDF.
+
+    پیش‌فرض فعلی فقط «بانک ملت» است (``bank_code='melli'``). زیرساخت چند فایل
+    PDF و تشخیص خودکار بانک (``bank_code='auto'``) در بک‌اند آماده است اما
+    رابط کاربری فعلاً فقط برای بانک ملت فعال است.
+    """
+    wants_json = "application/json" in (request.headers.get("accept") or "").lower()
+
     def _match_error(message: str):
+        if wants_json:
+            return JSONResponse({"ok": False, "error": message}, status_code=422)
         return _error_redirect("/", message, param="match_error", anchor="match")
 
-    bank = BANKS.get(bank_code)
-    if bank is None:
+    forced_bank = (bank_code or "").strip().lower()
+    if forced_bank in ("", "auto"):
+        forced_bank = ""
+    elif forced_bank not in BANKS:
         return _match_error("نوع بانک معتبر نیست — لطفاً دوباره انتخاب کنید")
+
+    incoming = [f for f in (pdf_files or []) if f and f.filename]
+    if pdf_file is not None and pdf_file.filename:
+        incoming.append(pdf_file)
 
     if not excel_file.filename or not excel_file.filename.lower().endswith((".xlsx", ".xlsm")):
         return _match_error("فایل اکسل باید با پسوند .xlsx باشد")
-    if not pdf_file.filename or not pdf_file.filename.lower().endswith(".pdf"):
-        return _match_error("فایل صورت‌حساب باید PDF باشد")
+    if not incoming:
+        return _match_error("حداقل یک فایل PDF صورت‌حساب بانکی انتخاب کنید")
+    if len(incoming) > MAX_MATCH_PDF_FILES:
+        return _match_error(
+            f"حداکثر {MAX_MATCH_PDF_FILES} فایل PDF در هر مقایسه پشتیبانی می‌شود")
+    for f in incoming:
+        if not f.filename.lower().endswith(".pdf"):
+            return _match_error(f"فایل «{f.filename}» باید PDF باشد")
 
     excel_data = await excel_file.read()
-    pdf_data = await pdf_file.read()
-    if not excel_data or not pdf_data:
-        return _match_error("یکی از فایل‌ها خالی است")
-    if len(excel_data) > config.MAX_UPLOAD_BYTES or len(pdf_data) > config.MAX_UPLOAD_BYTES:
-        return _match_error("حجم یکی از فایل‌ها بیش از حد مجاز (۲۰ مگابایت) است")
+    if not excel_data:
+        return _match_error("فایل اکسل خالی است")
+    if len(excel_data) > config.MAX_UPLOAD_BYTES:
+        return _match_error("حجم فایل اکسل بیش از حد مجاز (۲۰ مگابایت) است")
+
+    pdf_payloads: list[tuple[str, bytes]] = []
+    for f in incoming:
+        data = await f.read()
+        if not data:
+            return _match_error(f"فایل «{f.filename}» خالی است")
+        if len(data) > config.MAX_UPLOAD_BYTES:
+            return _match_error(f"حجم فایل «{f.filename}» بیش از حد مجاز (۲۰ مگابایت) است")
+        pdf_payloads.append((safe_filename(f.filename), data))
 
     # ذخیره‌ی فقط-افزودنی (مثل بقیه‌ی آپلودها — هرگز بازنویسی نمی‌شود)
     config.UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
     uid = uuid.uuid4().hex[:8]
     excel_original = safe_filename(excel_file.filename)
-    pdf_original = safe_filename(pdf_file.filename)
     excel_path = config.UPLOADS_DIR / f"match_{uid}_{excel_original}"
-    pdf_path = config.UPLOADS_DIR / f"match_{uid}_{pdf_original}"
     excel_path.write_bytes(excel_data)
-    pdf_path.write_bytes(pdf_data)
+
+    saved_pdfs: list[tuple[str, Path]] = []
+    for idx, (original, data) in enumerate(pdf_payloads):
+        pdf_path = config.UPLOADS_DIR / f"match_{uid}_{idx}_{original}"
+        pdf_path.write_bytes(data)
+        saved_pdfs.append((original, pdf_path))
 
     tmp_dir = config.UPLOADS_DIR / ".tmp"
     tmp_dir.mkdir(parents=True, exist_ok=True)
@@ -233,9 +277,36 @@ async def match_files(bank_code: str = Form("melli"),
 
     try:
         ledger_rows = read_ledger_excel(str(excel_path))
-        pdf_result = bank.extract(str(pdf_path))
-        match = match_payments(ledger_rows, pdf_result)
-        build_match_xlsx(match, str(tmp_xlsx), excel_original, pdf_original)
+    except Exception as e:
+        logger.exception("reading ledger failed")
+        return _match_error("خطا در خواندن فایل اکسل: " + str(e))
+
+    sources: list[dict] = []
+    failed: list[dict] = []
+    unified_rows: list[dict] = []
+    for original, pdf_path in saved_pdfs:
+        try:
+            code, pdf_result = extract_bank_pdf(str(pdf_path), forced_bank or None)
+            adapter = BANKS[code]
+            rows = unify_pdf_rows(code, adapter.name_fa, original, pdf_result)
+            sources.append(pdf_source_summary(
+                original, code, adapter.name_fa, pdf_result, rows))
+            unified_rows.extend(rows)
+        except Exception as e:
+            logger.warning("match: pdf extract failed for %s: %s", original, e)
+            failed.append({"filename": original, "error": str(e)})
+
+    if not sources:
+        detail = "؛ ".join(f"{x['filename']}: {x['error']}" for x in failed)
+        return _match_error(
+            "از هیچ‌کدام از فایل‌های PDF داده‌ای استخراج نشد" +
+            (" — " + detail if detail else ""))
+
+    try:
+        match = match_payments(ledger_rows, unified_rows, sources=sources)
+        pdf_label = "، ".join(
+            f"{s['filename']} ({s['bank_name']})" for s in sources)
+        build_match_xlsx(match, str(tmp_xlsx), excel_original, pdf_label)
     except Exception as e:
         logger.exception("matching failed")
         try:
@@ -244,16 +315,60 @@ async def match_files(bank_code: str = Form("melli"),
             pass
         return _match_error("خطا در مقایسه‌ی فایل‌ها: " + str(e))
 
-    logger.info("match done: excel=%s pdf=%s both=%d unknown=%d unpaid=%d matched=%d",
-                excel_original, pdf_original,
-                len(match.both_debit_credit),
-                len(match.unknown_withdrawals), len(match.unpaid_payments),
-                len(match.matched))
+    logger.info(
+        "match done: excel=%s pdfs=%d (%s) failed_pdfs=%d both=%d unknown=%d unpaid=%d matched=%d",
+        excel_original, len(sources),
+        ", ".join(f"{s['filename']}:{s['bank_code']}" for s in sources),
+        len(failed),
+        len(match.both_debit_credit),
+        len(match.unknown_withdrawals), len(match.unpaid_payments),
+        len(match.matched))
     if match.both_debit_credit:
         logger.warning(
             "match: %d PDF row(s) have equal debit & credit — see category 1 in the report",
             len(match.both_debit_credit),
         )
+
+    download_name = f"گزارش_مقایسه_{Path(excel_original).stem}.xlsx"
+
+    if wants_json:
+        try:
+            report_bytes = tmp_xlsx.read_bytes()
+        finally:
+            try:
+                tmp_xlsx.unlink()
+            except Exception:
+                logger.warning("could not remove temp match xlsx %s", tmp_xlsx)
+        summary = {
+            "both": len(match.both_debit_credit),
+            "both_amount": sum(e.get("debit") or 0 for e in match.both_debit_credit),
+            "unknown": len(match.unknown_withdrawals),
+            "unknown_amount": sum(e["difference"] for e in match.unknown_withdrawals),
+            "unpaid": len(match.unpaid_payments),
+            "unpaid_amount": sum(e["difference"] for e in match.unpaid_payments),
+            "matched": len(match.matched),
+            "matched_amount": sum(e["pdf_amount"] for e in match.matched),
+            "groups": len(match.comparison),
+            "excel_rows": match.excel_rows,
+            "pdf_rows": match.pdf_rows,
+            "pdf_files": len(sources),
+            "pdf_failed": len(failed),
+            "pdf_out_total": sum(s["out_total"] for s in sources),
+            "pdf_in_total": sum(s["in_total"] for s in sources),
+        }
+        return JSONResponse({
+            "ok": True,
+            "filename": download_name,
+            "report_b64": base64.b64encode(report_bytes).decode("ascii"),
+            "summary": summary,
+            "comparison": match.comparison,
+            "excel_items": match.excel_items,
+            "both_items": match.both_debit_credit,
+            "sources": sources,
+            "pdf_errors": failed,
+            "excel_name": excel_original,
+            "pdf_name": pdf_label,
+        })
 
     def _iter(path: Path):
         try:
@@ -269,7 +384,6 @@ async def match_files(bank_code: str = Form("melli"),
             except Exception:
                 logger.warning("could not remove temp match xlsx %s", path)
 
-    download_name = f"گزارش_مقایسه_{Path(excel_original).stem}.xlsx"
     return StreamingResponse(
         _iter(tmp_xlsx),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

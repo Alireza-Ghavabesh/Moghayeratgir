@@ -205,7 +205,7 @@
                         <span class="btn-label">شروع مقایسه و دریافت گزارش</span>
                         <span class="btn-spinner" aria-hidden="true"></span>
                     </button>
-                    <span class="match-note">خروجی: فایل اکسل با شیت‌های خلاصه، سه دسته‌ی گزارش و تطبیق‌شده‌ها</span>
+                    <span class="match-note">نتیجه همین‌جا در جدول رنگی نمایش داده می‌شود و فایل اکسل هم با شیت‌های خلاصه، سه دسته و تطبیق‌شده‌ها دانلود می‌شود</span>
                 </div>
             </div>
 
@@ -214,6 +214,71 @@
             </div>
             <div class="form-error match-form-error" id="match-form-error" role="alert" hidden></div>
         </form>
+
+        <div class="match-results" id="match-results" hidden aria-live="polite">
+            <div class="results-head">
+                <div>
+                    <h3>نتیجه‌ی مقایسه</h3>
+                    <p class="results-sub" id="match-result-files"></p>
+                </div>
+                <button type="button" class="results-download" id="match-download-again">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true">
+                        <path d="M12 4v11m0 0 4-4m-4 4-4-4M5 19h14" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                    <span>دانلود دوباره‌ی گزارش اکسل</span>
+                </button>
+            </div>
+
+            <div class="summary-grid" id="match-summary"></div>
+
+            <div class="results-block" id="both-block" hidden>
+                <h4>دسته‌ی ۱ — بدهکار = بستانکار <small id="both-caption"></small></h4>
+                <div class="table-scroll">
+                    <table class="result-table">
+                        <thead>
+                            <tr>
+                                <th>#</th><th>تاریخ</th><th>زمان</th><th>شرح</th>
+                                <th>واریزکننده / ذینفع</th><th>بدهکار</th><th>بستانکار</th>
+                                <th>شماره سریال</th><th>شعبه</th>
+                            </tr>
+                        </thead>
+                        <tbody id="both-body"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="results-block">
+                <h4>مقایسه‌ی مبلغ PDF با مبلغ اکسل <small>بر اساس شبا (یا نام طرف مقابل) — مبالغ به ریال</small></h4>
+                <div class="table-scroll">
+                    <table class="result-table">
+                        <thead>
+                            <tr>
+                                <th>#</th><th>شبا / حساب طرف مقابل</th><th>نام طرف مقابل</th>
+                                <th>مبلغ PDF (بدهکار)</th><th>مبلغ اکسل</th><th>اختلاف</th>
+                                <th>وضعیت</th>
+                            </tr>
+                        </thead>
+                        <tbody id="comparison-body"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="results-block">
+                <h4>اقلام دستور پرداخت اکسل <small>رنگی: مبلغ هر قلم در جدول خروجی PDF بانک پیدا شده یا نه</small></h4>
+                <div class="table-scroll">
+                    <table class="result-table result-items-table">
+                        <thead>
+                            <tr>
+                                <th>#</th><th>ردیف اکسل</th><th>شماره دستور پرداخت</th>
+                                <th>شماره درخواست پرداخت</th><th>نام طرف مقابل</th><th>شبا</th>
+                                <th>مبلغ اکسل</th><th>مبلغ PDF (همین شبا)</th><th>وضعیت در PDF</th>
+                            </tr>
+                        </thead>
+                        <tbody id="excel-items-body"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
     </section>
 
     <div class="meta-strip" style="margin-top:18px">
@@ -424,6 +489,16 @@
         const okBox = document.getElementById('match-success');
         const MAX_FILE = 20 * 1024 * 1024;
         const DEFAULT_INFO = 'فایلی انتخاب نشده — کلیک کنید یا رها کنید';
+        const resultsBox = document.getElementById('match-results');
+        const resultFiles = document.getElementById('match-result-files');
+        const summaryBox = document.getElementById('match-summary');
+        const comparisonBody = document.getElementById('comparison-body');
+        const itemsBody = document.getElementById('excel-items-body');
+        const bothBlock = document.getElementById('both-block');
+        const bothBody = document.getElementById('both-body');
+        const bothCaption = document.getElementById('both-caption');
+        const downloadAgainBtn = document.getElementById('match-download-again');
+        let lastReport = null;
 
         function fmtBytes(b) {
             if (b == null || isNaN(b)) return '';
@@ -530,6 +605,177 @@
         const excel = wire('excel', 'excel-card', 'excel-file', 'excel-file-info', 'excel-file-action');
         const pdf = wire('pdf', 'pdf-card', 'pdf-file', 'pdf-file-info', 'pdf-file-action');
 
+        const fmtNum = (n) => Number(n || 0).toLocaleString('fa-IR');
+        const fmtAmt = (n) => fmtNum(n) + ' ریال';
+
+        function makeEl(tag, cls, text) {
+            const node = document.createElement(tag);
+            if (cls) node.className = cls;
+            if (text != null) node.textContent = text;
+            return node;
+        }
+
+        function cell(content, cls) {
+            const c = document.createElement('td');
+            if (cls) c.className = cls;
+            if (content instanceof Node) c.appendChild(content);
+            else c.textContent = content == null || content === '' ? '—' : String(content);
+            return c;
+        }
+
+        function badge(label, cls) {
+            return makeEl('span', 'badge ' + cls, label);
+        }
+
+        function shbaNode(value) {
+            if (!value) return makeEl('span', 'muted-dash', '—');
+            const s = makeEl('span', 'shba-text', value);
+            s.dir = 'ltr';
+            return s;
+        }
+
+        function emptyRow(tbody, cols, text) {
+            const tr = document.createElement('tr');
+            tr.className = 'row-empty';
+            const td = document.createElement('td');
+            td.colSpan = cols;
+            td.textContent = text;
+            tr.appendChild(td);
+            tbody.appendChild(tr);
+        }
+
+        function b64ToBlob(b64, mime) {
+            const bin = atob(b64 || '');
+            const len = bin.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
+            return new Blob([bytes], { type: mime });
+        }
+
+        function downloadBlob(blob, filename) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename || 'گزارش_مقایسه.xlsx';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 6000);
+        }
+
+        function summaryCard(cls, label, count, amountText) {
+            const card = makeEl('div', 'sum-card ' + cls);
+            card.appendChild(makeEl('span', 'sum-num', fmtNum(count)));
+            card.appendChild(makeEl('span', 'sum-label', label));
+            card.appendChild(makeEl('span', 'sum-amt', amountText));
+            return card;
+        }
+
+        function renderResults(data) {
+            const s = data.summary || {};
+
+            resultFiles.textContent =
+                'اکسل: ' + (data.excel_name || '—') +
+                '  |  PDF: ' + (data.pdf_name || '—') +
+                '  |  ردیف‌های اکسل: ' + fmtNum(s.excel_rows) +
+                '  |  ردیف‌های PDF: ' + fmtNum(s.pdf_rows);
+
+            summaryBox.innerHTML = '';
+            summaryBox.appendChild(summaryCard('sum-matched', 'مطابق — اکسل و PDF برابر', s.matched, fmtAmt(s.matched_amount)));
+            summaryBox.appendChild(summaryCard('sum-unknown', 'برداشت ناشناس — مازاد PDF', s.unknown, fmtAmt(s.unknown_amount)));
+            summaryBox.appendChild(summaryCard('sum-unpaid', 'پرداخت انجام نشده — مازاد اکسل', s.unpaid, fmtAmt(s.unpaid_amount)));
+            summaryBox.appendChild(summaryCard('sum-both', 'دسته ۱ — بدهکار = بستانکار', s.both, fmtAmt(s.both_amount)));
+
+            // دسته‌ی ۱: بدهکار = بستانکار
+            bothBody.innerHTML = '';
+            const bothItems = data.both_items || [];
+            bothBlock.hidden = bothItems.length === 0;
+            bothCaption.textContent = bothItems.length
+                ? 'مبلغ یکسان در هر دو ستون بدهکار و بستانکار — ' + fmtNum(bothItems.length) + ' ردیف'
+                : '';
+            bothItems.forEach((b, i) => {
+                const tr = document.createElement('tr');
+                tr.className = 'row-unknown';
+                tr.appendChild(cell(fmtNum(i + 1), 'num'));
+                tr.appendChild(cell(b.date));
+                tr.appendChild(cell(b.time));
+                tr.appendChild(cell(b.description));
+                tr.appendChild(cell(b.beneficiary));
+                tr.appendChild(cell(fmtAmt(b.debit), 'num'));
+                tr.appendChild(cell(fmtAmt(b.credit), 'num'));
+                tr.appendChild(cell(b.serial));
+                tr.appendChild(cell(b.branch));
+                bothBody.appendChild(tr);
+            });
+
+            // مقایسه‌ی گروه‌ها: PDF در برابر اکسل
+            comparisonBody.innerHTML = '';
+            const cmp = data.comparison || [];
+            if (!cmp.length) {
+                emptyRow(comparisonBody, 7, 'موردی برای مقایسه پیدا نشد');
+            }
+            const cmpCls = {
+                matched: ['row-matched', 'badge-green'],
+                unknown: ['row-unknown', 'badge-amber'],
+                unpaid: ['row-unpaid', 'badge-red'],
+            };
+            cmp.forEach((g, i) => {
+                const cls = cmpCls[g.status] || ['', 'badge-amber'];
+                const tr = document.createElement('tr');
+                if (cls[0]) tr.className = cls[0];
+                tr.appendChild(cell(fmtNum(i + 1), 'num'));
+                tr.appendChild(cell(shbaNode(g.shba), 'shba-cell'));
+                tr.appendChild(cell(g.counterparty_name));
+                tr.appendChild(cell(fmtAmt(g.pdf_amount), 'num'));
+                tr.appendChild(cell(fmtAmt(g.excel_amount), 'num'));
+                const diffCell = cell(g.difference > 0 ? fmtAmt(g.difference) : '—', 'num');
+                if (g.difference_kind) diffCell.title = g.difference_kind;
+                tr.appendChild(diffCell);
+                const stTd = document.createElement('td');
+                const bdg = badge(g.status_label || g.status, cls[1]);
+                if (g.difference_kind) bdg.title = g.difference_kind;
+                stTd.appendChild(bdg);
+                tr.appendChild(stTd);
+                comparisonBody.appendChild(tr);
+            });
+
+            // اقلام دستور پرداخت اکسل و وضعیت پیدا شدن در PDF
+            itemsBody.innerHTML = '';
+            const items = data.excel_items || [];
+            if (!items.length) {
+                emptyRow(itemsBody, 9, 'قلمی در فایل اکسل پیدا نشد');
+            }
+            const itemCls = {
+                'found': ['row-matched', 'badge-green'],
+                'found-extra': ['row-found-extra', 'badge-sky'],
+                'partial': ['row-unknown', 'badge-amber'],
+                'missing': ['row-unpaid', 'badge-red'],
+            };
+            items.forEach((it, i) => {
+                const cls = itemCls[it.status] || ['', 'badge-amber'];
+                const tr = document.createElement('tr');
+                if (cls[0]) tr.className = cls[0];
+                tr.appendChild(cell(fmtNum(i + 1), 'num'));
+                tr.appendChild(cell(fmtNum(it.excel_row), 'num'));
+                tr.appendChild(cell(it.payment_order_no));
+                tr.appendChild(cell(it.request_list));
+                tr.appendChild(cell(it.counterparty_name));
+                tr.appendChild(cell(shbaNode(it.shba), 'shba-cell'));
+                tr.appendChild(cell(fmtAmt(it.amount), 'num'));
+                tr.appendChild(cell(fmtAmt(it.pdf_amount), 'num'));
+                const stTd = document.createElement('td');
+                stTd.appendChild(badge(it.status_label || it.status, cls[1]));
+                tr.appendChild(stTd);
+                itemsBody.appendChild(tr);
+            });
+        }
+
+        if (downloadAgainBtn) {
+            downloadAgainBtn.addEventListener('click', () => {
+                if (lastReport) downloadBlob(lastReport.blob, lastReport.filename);
+            });
+        }
+
         function resetBtn() {
             if (!btn) return;
             btn.disabled = false;
@@ -552,11 +798,35 @@
             btn.disabled = true;
             btn.classList.add('is-loading');
             if (btnLabel) btnLabel.textContent = 'در حال مقایسه…';
+            resultsBox.hidden = true;
+            lastReport = null;
 
             try {
-                const res = await fetch(form.action, { method: 'POST', body: new FormData(form) });
+                const res = await fetch(form.action, {
+                    method: 'POST',
+                    headers: { 'Accept': 'application/json' },
+                    body: new FormData(form),
+                });
                 const ct = (res.headers.get('content-type') || '').toLowerCase();
-                if (res.ok && ct.includes('spreadsheetml')) {
+
+                if (ct.includes('application/json')) {
+                    let data = null;
+                    try { data = await res.json(); } catch (_) {}
+                    if (!res.ok || !data || !data.ok) {
+                        showErr((data && data.error) || 'خطا در مقایسه‌ی فایل‌ها — لطفاً دوباره تلاش کنید');
+                        return;
+                    }
+                    const blob = b64ToBlob(data.report_b64,
+                        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+                    lastReport = { blob, filename: data.filename };
+                    downloadBlob(blob, data.filename);
+                    renderResults(data);
+                    document.querySelectorAll('.match-alert').forEach(el => el.remove());
+                    resultsBox.hidden = false;
+                    showOk('گزارش ساخته شد و دانلود آغاز شد: ' + (data.filename || 'گزارش_مقایسه.xlsx'));
+                    resultsBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                } else if (res.ok && ct.includes('spreadsheetml')) {
+                    // سازگاری با حالت قدیمی (بدون JSON)
                     const blob = await res.blob();
                     let name = 'گزارش_مقایسه.xlsx';
                     const cd = res.headers.get('content-disposition') || '';
@@ -564,14 +834,8 @@
                     if (m) {
                         try { name = decodeURIComponent(m[1]); } catch (_) {}
                     }
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = name;
-                    document.body.appendChild(a);
-                    a.click();
-                    a.remove();
-                    setTimeout(() => URL.revokeObjectURL(url), 5000);
+                    lastReport = { blob, filename: name };
+                    downloadBlob(blob, name);
                     document.querySelectorAll('.match-alert').forEach(el => el.remove());
                     showOk('گزارش ساخته شد و دانلود آغاز شد: ' + name);
                 } else {

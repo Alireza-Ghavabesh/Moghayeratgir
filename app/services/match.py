@@ -72,6 +72,36 @@ def _shba_display(raw, key: str) -> str:
     return ("IR" + key) if key else ""
 
 
+_IBAN_TEXT_RE = re.compile(r"IR[\s\-]*((?:\d[\s\-]*){24})(?!\d)", re.IGNORECASE)
+_HAS_FA_RE = re.compile(r"[\u0600-\u06FF]")
+
+
+def shba_from_text(value) -> str:
+    """پیدا کردن شبا (۲۴ رقم) درون یک متن؛ مثل شرح تراکنش بانک اقتصاد نوین."""
+    text = normalize_digits(_text_from_cell(value))
+    if not text:
+        return ""
+    m = _IBAN_TEXT_RE.search(text)
+    if m:
+        digits = re.sub(r"\D", "", m.group(1))
+        if len(digits) == 24:
+            return digits
+    compact = _SHBA_SEP_RE.sub("", text)
+    m2 = re.search(r"(?<!\d)(\d{24})(?!\d)", compact)
+    return m2.group(1) if m2 else ""
+
+
+def _display_for_shba(raw_value, key: str) -> str:
+    """نمایش شبا: اگر خود سلول دقیقاً شبا بود همان، وگرنه IR+شبا."""
+    raw = re.sub(r"\s+", " ", normalize_digits(_text_from_cell(raw_value))).strip()
+    compact = _SHBA_SEP_RE.sub("", raw).upper()
+    if compact.startswith("IR"):
+        compact = compact[2:]
+    if compact == key:
+        return raw or ("IR" + key)
+    return "IR" + key
+
+
 # ---------------------------------------------------------------------------
 # خواندن اکسل دفتر پرداخت
 # ---------------------------------------------------------------------------
@@ -87,21 +117,40 @@ def _norm_header(value) -> str:
 
 
 def _header_key(compact: str) -> str | None:
-    """تشخیص ستون از روی سرستون نرمال‌شده (بدون فاصله)."""
+    """تشخیص ستون از روی سرستون نرمال‌شده (بدون فاصله).
+
+    ساختار واقعی «لیست دستور پرداختهـا به ریز قلم» ستون‌های فاصله‌دار
+    (B, C, D, F, I, K, L, O, Q, R, T, U, V) دارد؛ بنابراین باید بین
+    «شماره حساب بانکی طرف مقابل» (شبا) و «بانک حساب طرف مقابل» و همچنین
+    بین «شماره دستور پرداخت» و «تاریخ دستور پرداخت» تفکیک کنیم.
+    """
     if not compact:
         return None
     if ("نامطرفمقابل" in compact or "نامتامین" in compact or "نامتأمین" in compact
             or "نامذینفع" in compact):
         return "counterparty_name"
-    if "شبا" in compact or "طرفمقابل" in compact:
+    # ستون‌های بانک/تاریخ/توضیحات/ردیف/صاحب حساب جزو داده‌های تطبیق نیستند
+    if compact.startswith("بانک") or compact in {"ازبانک", "بانک"} or "بانکحساب" in compact:
+        return None
+    if "شبا" in compact or "شمارهحساببانکیطرفمقابل" in compact:
         return "counterparty_account"
-    if "دستورپرداخت" in compact:
-        return "payment_order_no"
+    if "طرفمقابل" in compact and "نام" not in compact:
+        return "counterparty_account"
     if "درخواستپرداخت" in compact:
+        if "شرح" in compact:
+            return None
         return "request_list"
+    if "دستورپرداخت" in compact:
+        if "تاریخ" in compact:
+            return None
+        if "شماره" in compact or compact == "دستورپرداخت":
+            return "payment_order_no"
+        return None
+    if compact in {"شمارهدستور", "شمارهدستورپرداخت"}:
+        return "payment_order_no"
     if "مبلغ" in compact:
         return "amount"
-    if "شمارهحساببانکی" in compact or "حساببانکی" in compact:
+    if "شمارهحساببانکی" in compact or compact in {"حساببانکی", "شمارهحساب"}:
         return "own_account"
     return None
 
@@ -186,6 +235,98 @@ def read_ledger_excel(path: str) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
+# یکسان‌سازی ردیف‌های PDF چند بانک
+# ---------------------------------------------------------------------------
+
+def unify_pdf_rows(bank_code: str, bank_name: str, filename: str, result) -> list[dict]:
+    """تبدیل ردیف‌های خروجی آداپتور هر بانک به ساختار واحد برای تطبیق.
+
+    خروجی برای هر ردیف PDF: ``debit`` (بدهکار/برداشت)، ``credit``
+    (بستانکار/واریز)، ``shba_key`` (۲۴ رقم یا خالی)، ``shba_display``،
+    ``beneficiary`` (شبا/نام/شرح ذینفع)، ``description`` و اطلاعات منبع
+    (``bank_code``، ``bank_name``، ``source_file``).
+    """
+    rows: list[dict] = []
+    for raw in result.rows:
+        debit = raw.get("debit")
+        if debit is None:
+            debit = raw.get("withdrawal")
+        credit = raw.get("credit")
+        if credit is None:
+            credit = raw.get("deposit")
+        debit = int(debit or 0)
+        credit = int(credit or 0)
+
+        desc = _text_from_cell(raw.get("description"))
+        txn_type = _text_from_cell(raw.get("txn_type"))
+        beneficiary = ""
+        shba_raw = ""
+        shba_key = ""
+
+        if bank_code == "melli":
+            # ستون «واریز کننده/ذینفع» یا شبا دارد یا نام
+            beneficiary = _text_from_cell(raw.get("beneficiary"))
+            shba_raw = beneficiary
+            shba_key = normalize_shba(beneficiary) or shba_from_text(beneficiary)
+        elif bank_code == "saderat":
+            # شبا در نوار زیر هر ردیف (ستون iban) است
+            iban = _text_from_cell(raw.get("iban"))
+            shba_key = normalize_shba(iban) or shba_from_text(iban) or shba_from_text(desc)
+            shba_raw = iban or desc
+            beneficiary = desc if _HAS_FA_RE.search(desc) else (txn_type or desc)
+        elif bank_code == "enbank":
+            # شبا در متن شرح تراکنش است
+            shba_key = shba_from_text(desc)
+            shba_raw = desc
+            beneficiary = desc
+        elif bank_code == "refah":
+            shba_key = shba_from_text(desc)
+            shba_raw = desc
+            beneficiary = desc
+        else:
+            beneficiary = _text_from_cell(raw.get("beneficiary")) or desc
+            shba_raw = beneficiary
+            shba_key = normalize_shba(beneficiary) or shba_from_text(beneficiary)
+
+        shba_display = _display_for_shba(shba_raw, shba_key) if shba_key else ""
+        rows.append({
+            "bank_code": bank_code,
+            "bank_name": bank_name,
+            "source_file": filename,
+            "row_no": raw.get("row_no") or "",
+            "date": _text_from_cell(raw.get("date")),
+            "time": _text_from_cell(raw.get("time")),
+            "description": desc,
+            "beneficiary": beneficiary.strip() if isinstance(beneficiary, str) else beneficiary,
+            "txn_type": txn_type,
+            "shba_key": shba_key,
+            "shba_display": shba_display,
+            "debit": debit,
+            "credit": credit,
+            "serial": _text_from_cell(
+                raw.get("serial") or raw.get("document") or raw.get("payment_ref")
+            ),
+            "account_code": _text_from_cell(raw.get("account_code")),
+            "branch": _text_from_cell(raw.get("branch") or raw.get("branch_code")),
+        })
+    return rows
+
+
+def pdf_source_summary(filename: str, bank_code: str, bank_name: str,
+                       result, unified_rows: list[dict]) -> dict:
+    """اطلاعات خلاصه‌ی یک فایل PDF واردشده برای گزارش و پاسخ JSON."""
+    return {
+        "filename": filename,
+        "bank_code": bank_code,
+        "bank_name": bank_name,
+        "rows": len(unified_rows),
+        "pages": int(getattr(result, "pages", 0) or 0),
+        "out_total": sum(r["debit"] for r in unified_rows),
+        "in_total": sum(r["credit"] for r in unified_rows),
+    }
+
+
+# ---------------------------------------------------------------------------
 # تطبیق
 # ---------------------------------------------------------------------------
 
@@ -195,23 +336,48 @@ class MatchResult:
     unknown_withdrawals: list = field(default_factory=list)  # دسته ۲: برداشت‌های ناشناس
     unpaid_payments: list = field(default_factory=list)      # دسته ۳: پرداخت‌های انجام نشده
     matched: list = field(default_factory=list)
+    comparison: list = field(default_factory=list)           # همه‌ی گروه‌ها (PDF و اکسل) برای جدول نهایی
+    excel_items: list = field(default_factory=list)          # اقلام دستور پرداخت اکسل با وضعیت رنگی
+    sources: list = field(default_factory=list)              # فایل‌های PDF واردشده (بانک، ردیف، جمع‌ها)
     excel_rows: int = 0
     pdf_rows: int = 0
+    pdf_files: int = 0
 
 
 def _pdf_detail(row: dict) -> str:
-    parts = [row.get("date") or "", row.get("description") or "",
+    bank = row.get("bank_name") or ""
+    src = row.get("source_file") or ""
+    head = " — ".join(p for p in (bank, src) if p)
+    parts = [head, row.get("date") or "", row.get("description") or "",
              ("سریال: " + str(row["serial"])) if row.get("serial") else ""]
     return " | ".join(p for p in parts if p)
 
 
-def match_payments(excel_rows: list[dict], pdf_result) -> MatchResult:
-    """تطبیق ردیف‌های اکسل با نتیجه‌ی استخراج PDF (آداپتور بانک)."""
-    result = MatchResult(excel_rows=len(excel_rows), pdf_rows=len(pdf_result.rows))
+def match_payments(excel_rows: list[dict], pdf_input,
+                   sources: list[dict] | None = None) -> MatchResult:
+    """تطبیق ردیف‌های اکسل با یک یا چند PDF بانکی.
 
-    # ---- تجمیع PDF بر اساس شبا (فقط بدهکار) --------------------------------
+    ``pdf_input`` می‌تواند لیست ردیف‌های یکپارچه‌شده (خروجی
+    ``unify_pdf_rows`` برای چند فایل/بانک) یا یک ``BankResult`` تکی باشد.
+    """
+    if isinstance(pdf_input, (list, tuple)):
+        pdf_rows = [dict(r) for r in pdf_input]
+    elif pdf_input is None:
+        pdf_rows = []
+    else:
+        bank_code = getattr(pdf_input, "bank_code", "") or ""
+        bank_name = getattr(pdf_input, "title_fa", "") or bank_code
+        pdf_rows = unify_pdf_rows(bank_code, bank_name, "", pdf_input)
+        if sources is None:
+            sources = [pdf_source_summary("", bank_code, bank_name, pdf_input, pdf_rows)]
+
+    result = MatchResult(excel_rows=len(excel_rows), pdf_rows=len(pdf_rows),
+                         sources=list(sources or []),
+                         pdf_files=len(sources or []))
+
+    # ---- تجمیع PDF بر اساس شبا (فقط بدهکار/برداشت) --------------------------
     pdf_groups: dict[str, dict] = {}
-    for row in pdf_result.rows:
+    for row in pdf_rows:
         debit = row.get("debit") or 0
         credit = row.get("credit") or 0
         if debit and credit and debit == credit:
@@ -225,26 +391,45 @@ def match_payments(excel_rows: list[dict], pdf_result) -> MatchResult:
                 "serial": row.get("serial") or "",
                 "account_code": row.get("account_code") or "",
                 "branch": row.get("branch") or "",
+                "bank_name": row.get("bank_name") or "",
+                "source_file": row.get("source_file") or "",
             })
             continue  # این ردیف در جمع بدهکار حساب نمی‌شود
         if not debit:
             continue
-        beneficiary = (row.get("beneficiary") or "").strip()
-        shba_key = normalize_shba(beneficiary)
+        shba_key = row.get("shba_key") or ""
+        if not shba_key:
+            # سازگاری با ردیف‌هایی که مستقیم پاس داده شده‌اند
+            cand = row.get("beneficiary") or row.get("description") or ""
+            shba_key = normalize_shba(cand) or shba_from_text(cand)
         if shba_key:
             key = "shba:" + shba_key
-            display = _shba_display(beneficiary, shba_key)
+            display = row.get("shba_display") or _display_for_shba(
+                row.get("beneficiary"), shba_key)
         else:
-            # بدهکار بدون شبا (کارمزد، بورس و...) — با نام ذینفع گروه‌بندی می‌شود
-            key = "name:" + beneficiary
+            # بدهکار بدون شبا (کارمزد، بورس، انتقال بین حساب‌ها و...) — با نام/شرح
+            name = (row.get("beneficiary") or "").strip()
+            if not name:
+                name = (row.get("description") or "").strip()
+            if not name:
+                name = f"{row.get('bank_name') or 'PDF'} ردیف {row.get('row_no') or '?'}"
+            key = "name:" + name
             display = ""
         group = pdf_groups.setdefault(key, {
             "key": key, "shba_key": shba_key,
-            "shba_display": display, "beneficiary": beneficiary,
-            "amount": 0, "rows": [],
+            "shba_display": display,
+            "beneficiary": (row.get("beneficiary") or "").strip()
+                           or (row.get("description") or "").strip(),
+            "amount": 0, "rows": [], "banks": [], "files": [],
         })
         group["amount"] += debit
         group["rows"].append(row)
+        bank = row.get("bank_name") or ""
+        if bank and bank not in group["banks"]:
+            group["banks"].append(bank)
+        src = row.get("source_file") or ""
+        if src and src not in group["files"]:
+            group["files"].append(src)
 
     # ---- تجمیع اکسل بر اساس شبا --------------------------------------------
     excel_groups: dict[str, dict] = {}
@@ -277,6 +462,8 @@ def match_payments(excel_rows: list[dict], pdf_result) -> MatchResult:
             "counterparty_name": (eg["counterparty_name"] if eg else "")
                                  or (pg["beneficiary"] if pg else ""),
             "own_accounts": "، ".join(own_accounts),
+            "pdf_banks": "، ".join(pg["banks"]) if pg else "",
+            "pdf_files": "، ".join(pg["files"]) if pg else "",
             "pdf_details": "\n".join(_pdf_detail(r) for r in pdf_rows),
             "payment_orders": "، ".join(r["payment_order_no"] for r in excel_g_rows
                                         if r["payment_order_no"]),
@@ -286,6 +473,10 @@ def match_payments(excel_rows: list[dict], pdf_result) -> MatchResult:
             "excel_count": len(excel_g_rows),
         }
 
+    comparison = []
+    status_by_key: dict[str, str] = {}
+    status_labels = {"matched": "مطابق", "unknown": "برداشت ناشناس",
+                     "unpaid": "پرداخت انجام نشده"}
     for key in sorted(set(pdf_groups) | set(excel_groups)):
         pg = pdf_groups.get(key)
         eg = excel_groups.get(key)
@@ -297,15 +488,75 @@ def match_payments(excel_rows: list[dict], pdf_result) -> MatchResult:
         entry.update({"pdf_amount": pdf_amount, "excel_amount": excel_amount})
 
         if pg and eg and pdf_amount == excel_amount:
+            status = "matched"
             result.matched.append(entry)
         elif pdf_amount > excel_amount:
+            status = "unknown"
             entry["difference"] = pdf_amount - excel_amount
             entry["source"] = "فقط در PDF" if not eg else "مازاد PDF نسبت به اکسل"
             result.unknown_withdrawals.append(entry)
-        elif excel_amount > pdf_amount:
+        else:
+            status = "unpaid"
             entry["difference"] = excel_amount - pdf_amount
             entry["source"] = "فقط در اکسل" if not pg else "مازاد اکسل نسبت به PDF"
             result.unpaid_payments.append(entry)
+
+        status_by_key[key] = status
+        comparison.append({
+            "shba": entry["shba"],
+            "counterparty_name": entry["counterparty_name"],
+            "pdf_banks": entry["pdf_banks"],
+            "pdf_files": entry["pdf_files"],
+            "pdf_amount": pdf_amount,
+            "excel_amount": excel_amount,
+            "difference": entry.get("difference", 0),
+            "difference_kind": entry.get("source", "برابر"),
+            "status": status,
+            "status_label": status_labels[status],
+            "pdf_count": entry["pdf_count"],
+            "excel_count": entry["excel_count"],
+            "payment_orders": entry["payment_orders"],
+        })
+
+    order = {"matched": 0, "unknown": 1, "unpaid": 2}
+    result.comparison = sorted(
+        comparison,
+        key=lambda e: (order[e["status"]], -max(e["pdf_amount"], e["excel_amount"])),
+    )
+
+    # ---- وضعیت تک‌تک اقلام دستور پرداخت اکسل --------------------------------
+    for row in excel_rows:
+        if row["shba_key"]:
+            key = "shba:" + row["shba_key"]
+        elif row["counterparty_name"]:
+            key = "name:" + row["counterparty_name"]
+        else:
+            key = f"row:{row['excel_row']}"
+        status = status_by_key.get(key, "unpaid")
+        group_pdf = pdf_groups[key]["amount"] if key in pdf_groups else 0
+        group_excel = excel_groups[key]["amount"] if key in excel_groups else row["amount"]
+        if status == "matched":
+            item_status, item_label = "found", "پیدا شد"
+        elif status == "unknown":
+            item_status, item_label = "found-extra", "پیدا شد (PDF بیشتر)"
+        elif group_pdf <= 0:
+            item_status, item_label = "missing", "پیدا نشد"
+        else:
+            item_status, item_label = "partial", "ناقص (PDF کمتر)"
+        result.excel_items.append({
+            "excel_row": row["excel_row"],
+            "payment_order_no": row["payment_order_no"],
+            "request_list": row["request_list"],
+            "counterparty_name": row["counterparty_name"],
+            "shba": row["shba_display"],
+            "own_account": row["own_account"],
+            "amount": row["amount"],
+            "pdf_amount": group_pdf,
+            "excel_group_amount": group_excel,
+            "pdf_banks": ("، ".join(pdf_groups[key]["banks"]) if key in pdf_groups else ""),
+            "status": item_status,
+            "status_label": item_label,
+        })
     return result
 
 
@@ -329,7 +580,8 @@ def _write_sheet(ws, title, subtitle, headers, rows, amount_cols=(), widths=None
     merge_row(1, title, TITLE_FONT, TITLE_FILL,
               Alignment(horizontal="center", vertical="center"), 34)
     merge_row(2, subtitle, SUB_FONT, TITLE_FILL,
-              Alignment(horizontal="center", vertical="center", wrap_text=True), 20)
+              Alignment(horizontal="center", vertical="center", wrap_text=True),
+              20 if len(str(subtitle)) <= 110 else 42)
     ws.row_dimensions[3].height = 6
 
     header_row = 4
@@ -377,7 +629,7 @@ def build_match_xlsx(match: MatchResult, output_path: str,
     # ---- خلاصه ---------------------------------------------------------------
     ws = wb.active
     ws.title = "خلاصه"
-    gen = f"اکسل: {excel_name}   |   PDF: {pdf_name}"
+    gen = f"اکسل: {excel_name}   |   {match.pdf_files} فایل PDF: {pdf_name}"
     unknown_sum = sum(e["difference"] for e in match.unknown_withdrawals)
     unpaid_sum = sum(e["difference"] for e in match.unpaid_payments)
     both_sum = sum(e["debit"] for e in match.both_debit_credit)
@@ -396,57 +648,74 @@ def build_match_xlsx(match: MatchResult, output_path: str,
     ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=3)
     c = ws.cell(row=r, column=1,
                 value=f"ردیف اکسل: {match.excel_rows}    ردیف PDF: {match.pdf_rows}    "
+                      f"فایل PDF: {match.pdf_files}    "
                       f"توجه: ردیف‌های دسته‌ی ۱ مبلغشان در جمع بدهکار لحاظ نشده است.")
     c.font = FOOT_FONT
     c.alignment = Alignment(horizontal="center", vertical="center")
 
+    # ---- فایل‌های PDF واردشده ---------------------------------------------------
+    ws_src = wb.create_sheet("فایل‌های PDF")
+    src_rows = [[i + 1, s["filename"], s["bank_name"], s["pages"], s["rows"],
+                 s["out_total"], s["in_total"]]
+                for i, s in enumerate(match.sources)]
+    _write_sheet(ws_src, "فایل‌های PDF واردشده در مقایسه",
+                 "همه‌ی صورت‌حساب‌های بانک‌های مختلف در یک مقایسه تجمیع شده‌اند.",
+                 ["ردیف", "نام فایل PDF", "بانک تشخیص‌داده‌شده", "تعداد صفحه",
+                  "تعداد ردیف", "جمع بدهکار/برداشت", "جمع بستانکار/واریز"],
+                 src_rows, amount_cols={5, 6}, widths=[8, 42, 24, 12, 12, 24, 24])
+
     # ---- دسته ۱ ---------------------------------------------------------------
     ws1 = wb.create_sheet("دسته۱-بدهکارو‌بستانکار")
     rows1 = [[i + 1, e["date"], e["time"], e["description"], e["beneficiary"], e["debit"],
-              e["credit"], e["serial"], e["branch"]]
+              e["credit"], e["serial"], e["branch"],
+              " — ".join(p for p in (e.get("bank_name") or "", e.get("source_file") or "") if p)]
              for i, e in enumerate(match.both_debit_credit)]
     _write_sheet(ws1, "دسته‌ی ۱: مبلغ هم‌زمان در بدهکار و بستانکار",
                  "این ردیف‌ها مبلغ یکسان در هر دو ستون بدهکار و بستانکار دارند — نیازمند بررسی.",
                  ["ردیف", "تاریخ", "زمان", "شرح", "واریزکننده/ذینفع", "بدهکار", "بستانکار",
-                  "شماره سریال", "شعبه"],
-                 rows1, amount_cols={5, 6}, widths=[8, 14, 12, 34, 30, 20, 20, 16, 20])
+                  "شماره سریال", "شعبه", "بانک / فایل PDF"],
+                 rows1, amount_cols={5, 6}, widths=[8, 14, 12, 34, 30, 20, 20, 16, 20, 28])
 
     # ---- دسته ۲ و ۳ -----------------------------------------------------------
-    headers23 = ["ردیف", "شبا / حساب طرف مقابل", "نام طرف مقابل", "شماره حساب بانکی (اکسل)",
-                 "مبلغ PDF (بدهکار)", "مبلغ اکسل", "اختلاف", "منبع اختلاف",
-                 "تعداد ردیف PDF", "تعداد ردیف اکسل", "شماره دستور پرداخت",
+    headers23 = ["ردیف", "شبا / حساب طرف مقابل", "نام طرف مقابل", "بانک / فایل PDF (طرف PDF)",
+                 "شماره حساب بانکی (اکسل)", "مبلغ PDF (بدهکار)", "مبلغ اکسل", "اختلاف",
+                 "منبع اختلاف", "تعداد ردیف PDF", "تعداد ردیف اکسل", "شماره دستور پرداخت",
                  "لیست شماره درخواست پرداخت", "جزئیات ردیف‌های PDF"]
 
     def rows23(entries):
         out = []
         for i, e in enumerate(entries):
-            out.append([i + 1, e["shba"], e["counterparty_name"], e["own_accounts"],
+            out.append([i + 1, e["shba"], e["counterparty_name"],
+                        e.get("pdf_banks", ""), e["own_accounts"],
                         e["pdf_amount"], e["excel_amount"], e["difference"], e["source"],
                         e["pdf_count"], e["excel_count"], e["payment_orders"],
                         e["request_lists"], e["pdf_details"]])
         return out
 
-    widths23 = [8, 30, 24, 20, 18, 18, 18, 22, 13, 13, 24, 24, 44]
+    widths23 = [8, 30, 24, 24, 20, 18, 18, 18, 22, 13, 13, 24, 24, 44]
 
     ws2 = wb.create_sheet("برداشت‌های ناشناس")
     _write_sheet(ws2, "دسته‌ی ۲: برداشت‌های ناشناس",
-                 "مبالغی که در صورت‌حساب (PDF) بدهکار شده‌اند اما در دفتر پرداخت اکسل نیستند (یا مازاد PDF).",
+                 "مبالغی که در صورت‌حساب (PDF) بدهکار شده‌اند اما در دفتر پرداخت اکسل نیستند (یا مازاد PDF)."
+                 " در صورت چند بانک، سهم هر شبا/نام در PDF تجمیع شده است.",
                  headers23, rows23(match.unknown_withdrawals),
-                 amount_cols={4, 5, 6}, widths=widths23)
+                 amount_cols={5, 6, 7}, widths=widths23)
 
     ws3 = wb.create_sheet("پرداخت‌های انجام نشده")
     _write_sheet(ws3, "دسته‌ی ۳: پرداخت‌های انجام نشده",
                  "مبالغی که در دفتر پرداخت اکسل ثبت شده‌اند اما در صورت‌حساب (PDF) پرداخت نشده‌اند (یا مازاد اکسل).",
                  headers23, rows23(match.unpaid_payments),
-                 amount_cols={4, 5, 6}, widths=widths23)
+                 amount_cols={5, 6, 7}, widths=widths23)
 
     # ---- تطبیق‌شده -------------------------------------------------------------
     ws4 = wb.create_sheet("تطبیق‌شده")
-    mrows = [[i + 1, e["shba"], e["counterparty_name"], e["own_accounts"], e["pdf_amount"],
+    mrows = [[i + 1, e["shba"], e["counterparty_name"], e.get("pdf_banks", ""),
+              e["own_accounts"], e["pdf_amount"],
               e["payment_orders"], e["request_lists"]] for i, e in enumerate(match.matched)]
-    _write_sheet(ws4, "تطبیق‌شده‌ها", "مبالغ این شباها در اکسل و PDF برابر است.",
-                 ["ردیف", "شبا", "نام طرف مقابل", "شماره حساب بانکی (اکسل)", "مبلغ",
+    _write_sheet(ws4, "تطبیق‌شده‌ها", "مبالغ این شباها در اکسل و کل PDFهای واردشده برابر است.",
+                 ["ردیف", "شبا", "نام طرف مقابل", "بانک / فایل PDF (طرف PDF)",
+                  "شماره حساب بانکی (اکسل)", "مبلغ",
                   "شماره دستور پرداخت", "لیست شماره درخواست پرداخت"],
-                 mrows, amount_cols={4}, widths=[8, 30, 24, 20, 20, 28, 28])
+                 mrows, amount_cols={5}, widths=[8, 30, 24, 24, 20, 20, 28, 28])
 
     wb.save(output_path)
