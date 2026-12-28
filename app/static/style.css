@@ -908,7 +908,16 @@ main.container, .container { animation: fade 0.4s ease-out both; }
     background: rgba(27, 46, 89, 0.08);
     color: var(--navy);
 }
-.bank-pill-name { font-weight: 800; font-size: 0.95rem; color: var(--navy); }
+.bank-pill select {
+    min-width: 130px;
+    padding: 6px 9px;
+    border: 1px solid var(--glass-border-soft);
+    border-radius: 8px;
+    background: rgba(255,255,255,0.82);
+    color: var(--navy);
+    font: inherit;
+    font-weight: 800;
+}
 .bank-pill-tag {
     font-size: 0.68rem;
     font-weight: 700;

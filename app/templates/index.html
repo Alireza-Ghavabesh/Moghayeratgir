@@ -142,7 +142,6 @@
         {% endif %}
 
         <form method="post" action="/match" enctype="multipart/form-data" id="match-form" novalidate>
-            <input type="hidden" name="bank_code" value="melli">
 
             <div class="match-files">
                 <div class="file-card" id="excel-card">
@@ -166,7 +165,7 @@
                 </div>
 
                 <div class="file-card" id="pdf-card">
-                    <input type="file" id="pdf-file" name="pdf_file" accept="application/pdf,.pdf" hidden>
+                    <input type="file" id="pdf-file" name="pdf_files" accept="application/pdf,.pdf" multiple hidden>
                     <label class="file-card-body" for="pdf-file">
                         <span class="file-badge file-badge-pdf" aria-hidden="true">
                             <svg viewBox="0 0 24 24" width="24" height="24" fill="none">
@@ -178,7 +177,7 @@
                         <span class="file-meta">
                             <span class="file-kind">فایل PDF</span>
                             <span class="file-title">صورت‌حساب بانکی</span>
-                            <span class="file-info" id="pdf-file-info">فایلی انتخاب نشده — کلیک کنید یا رها کنید</span>
+                            <span class="file-info" id="pdf-file-info">یک یا چند PDF انتخاب کنید (حداکثر ۵۰ فایل)</span>
                         </span>
                         <span class="file-action" id="pdf-file-action" aria-hidden="true">انتخاب فایل</span>
                     </label>
@@ -187,7 +186,7 @@
 
             <div class="match-controls">
                 <div class="match-bank">
-                    <span class="field-label">بانک صورت‌حساب</span>
+                    <label class="field-label" for="match-bank-code">بانک صورت‌حساب</label>
                     <span class="bank-pill">
                         <span class="bank-pill-icon" aria-hidden="true">
                             <svg viewBox="0 0 24 24" width="20" height="20" fill="none">
@@ -195,7 +194,10 @@
                                 <path d="M5.2 10.8v6.6M9.8 10.8v6.6M14.2 10.8v6.6M18.8 10.8v6.6M3.6 19.6h16.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
                             </svg>
                         </span>
-                        <span class="bank-pill-name">بانک ملت</span>
+                        <select id="match-bank-code" name="bank_code" aria-label="بانک صورت‌حساب">
+                            <option value="melli">بانک ملت</option>
+                            <option value="saderat">بانک صادرات</option>
+                        </select>
                         <span class="bank-pill-tag">پشتیبانی‌شده</span>
                     </span>
                 </div>
@@ -488,6 +490,7 @@
         const errBox = document.getElementById('match-form-error');
         const okBox = document.getElementById('match-success');
         const MAX_FILE = 20 * 1024 * 1024;
+        const MAX_PDF_FILES = 50;
         const DEFAULT_INFO = 'فایلی انتخاب نشده — کلیک کنید یا رها کنید';
         const resultsBox = document.getElementById('match-results');
         const resultFiles = document.getElementById('match-result-files');
@@ -533,11 +536,19 @@
             const action = document.getElementById(actionId);
 
             function render() {
-                const f = input.files && input.files[0];
-                card.classList.toggle('has-file', !!f);
-                info.textContent = f ? (f.name + ' — ' + fmtBytes(f.size)) : DEFAULT_INFO;
-                info.title = f ? f.name : '';
-                action.textContent = f ? 'تغییر فایل' : 'انتخاب فایل';
+                const files = Array.from(input.files || []);
+                card.classList.toggle('has-file', files.length > 0);
+                if (kind === 'pdf' && files.length > 1) {
+                    info.textContent = files.length + ' فایل PDF انتخاب شد';
+                    info.title = files.map(f => f.name).join('\n');
+                } else {
+                    const file = files[0];
+                    info.textContent = file ? (file.name + ' — ' + fmtBytes(file.size)) : DEFAULT_INFO;
+                    info.title = file ? file.name : '';
+                }
+                action.textContent = files.length
+                    ? (kind === 'pdf' ? 'تغییر فایل‌ها' : 'تغییر فایل')
+                    : 'انتخاب فایل';
             }
 
             function check(file) {
@@ -557,19 +568,27 @@
                 setTimeout(() => card.classList.remove('card-error'), 900);
             }
 
-            function accept(file) {
-                const err = check(file);
+            function accept(fileList) {
+                const incoming = Array.from(fileList || []);
+                const files = kind === 'pdf'
+                    ? [...Array.from(input.files || []), ...incoming]
+                    : incoming.slice(0, 1);
+                const err = kind === 'pdf' && files.length > MAX_PDF_FILES
+                    ? 'حداکثر ۵۰ فایل PDF در هر مقایسه مجاز است'
+                    : files.map(check).find(Boolean);
                 if (err) { reject(err); return; }
                 const dt = new DataTransfer();
-                dt.items.add(file);
+                files.forEach(file => dt.items.add(file));
                 input.files = dt.files;
                 showErr(null);
                 render();
             }
 
             input.addEventListener('change', () => {
-                const f = input.files && input.files[0];
-                const err = check(f);
+                const files = Array.from(input.files || []);
+                const err = kind === 'pdf' && files.length > MAX_PDF_FILES
+                    ? 'حداکثر ۵۰ فایل PDF در هر مقایسه مجاز است'
+                    : files.map(check).find(Boolean);
                 if (err) {
                     input.value = '';
                     render();
@@ -594,8 +613,8 @@
                 e.preventDefault();
                 e.stopPropagation();
                 card.classList.remove('dragover');
-                const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-                if (f) accept(f);
+                const files = e.dataTransfer && e.dataTransfer.files;
+                if (files && files.length) accept(files);
             });
 
             render();
@@ -789,10 +808,14 @@
             okBox.hidden = true;
 
             const fExcel = excel.input.files && excel.input.files[0];
-            const fPdf = pdf.input.files && pdf.input.files[0];
+            const pdfFiles = Array.from(pdf.input.files || []);
             if (!fExcel) { showErr('فایل اکسل دفتر پرداخت را انتخاب کنید'); return; }
-            if (!fPdf) { showErr('فایل PDF صورت‌حساب بانکی را انتخاب کنید'); return; }
-            const bad = excel.check(fExcel) || pdf.check(fPdf);
+            if (!pdfFiles.length) { showErr('حداقل یک فایل PDF صورت‌حساب بانکی انتخاب کنید'); return; }
+            if (pdfFiles.length > MAX_PDF_FILES) {
+                showErr('حداکثر ۵۰ فایل PDF در هر مقایسه مجاز است');
+                return;
+            }
+            const bad = excel.check(fExcel) || pdfFiles.map(pdf.check).find(Boolean);
             if (bad) { showErr(bad); return; }
 
             btn.disabled = true;

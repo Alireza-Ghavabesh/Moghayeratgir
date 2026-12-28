@@ -200,7 +200,7 @@ async def extract_files(request: Request,
     return RedirectResponse(url=f"/batches/{batch_id}", status_code=303)
 
 
-MAX_MATCH_PDF_FILES = 30
+MAX_MATCH_PDF_FILES = 50
 
 
 @app.post("/match")
@@ -211,9 +211,7 @@ async def match_files(request: Request,
                       pdf_file: UploadFile | None = File(default=None)):
     """مقایسه‌ی دفتر پرداخت اکسل با صورت‌حساب PDF.
 
-    پیش‌فرض فعلی فقط «بانک ملت» است (``bank_code='melli'``). زیرساخت چند فایل
-    PDF و تشخیص خودکار بانک (``bank_code='auto'``) در بک‌اند آماده است اما
-    رابط کاربری فعلاً فقط برای بانک ملت فعال است.
+    انتخاب بانک برای تشخیص/استخراج از رابط کاربری دریافت می‌شود.
     """
     wants_json = "application/json" in (request.headers.get("accept") or "").lower()
 
