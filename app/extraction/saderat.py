@@ -41,6 +41,19 @@ def _header_ok(row):
     return persian >= 6
 
 
+def _is_fee_row(row) -> bool:
+    """ردیف کارمزد است یا حواله؟
+
+    نوار شبا زیر ردیف کارمزد، مقصد «حواله»‌ی مربوطه را توصیف می‌کند، نه
+    خود کارمزد را (کارمزد به شبا واریز نشده). پس شبا فقط به ردیف‌های
+    حواله/انتقال نسبت داده می‌شود تا مبلغ کارمزد به جمع شبا اضافه نشود.
+    """
+    txn = (row.get("txn_type") or "")
+    # متن PDF ممکن است از حروف عربی (ي/ك) استفاده کند — نرمال‌سازی فارسی
+    txn = txn.replace("ي", "ی").replace("ك", "ک")
+    return "کارمزد" in txn and not txn.startswith("حواله")
+
+
 class SaderatAdapter(BankAdapter):
     code = "saderat"
     name_fa = "بانک صادرات"
@@ -69,7 +82,8 @@ class SaderatAdapter(BankAdapter):
                     # IBAN/شبا band: single text cell + empty rest
                     if re.search(r"IR\d{8,}", normalize_digits(decode_cell(cells[0]))):
                         iban = self._extract_iban(cells[0])
-                        if prev_row is not None:
+                        # شبا فقط به ردیف حواله نسبت داده می‌شود، نه کارمزد
+                        if prev_row is not None and not _is_fee_row(prev_row):
                             prev_row["iban"] = iban
                         continue
 
