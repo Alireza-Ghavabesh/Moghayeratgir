@@ -15,6 +15,12 @@
     ۱) مبلغ هم‌زمان در بدهکار و بستانکار (یکسان) — ثبت و اطلاع‌رسانی.
     ۲) «برداشت‌های ناشناس»: مبلغ در PDF هست ولی در اکسل نیست (یا مازاد PDF).
     ۳) «پرداخت‌های انجام نشده»: مبلغ در اکسل هست ولی در PDF نیست (یا مازاد اکسل).
+
+دسته‌های ۴ و ۵ فقط برای بانک اقتصاد نوین و بر اساس شرح تراکنش‌اند و
+وارد تطبیق پرداخت‌ها نمی‌شوند:
+    ۴) «انتقالی»: شرح شامل «انتقال وجه» است (جابه‌جایی بین حساب‌ها).
+    ۵) «کارمزد»: شرح شامل «کارمزد» است (اولویت با کارمزد است، چون شرح
+       کارمزدِ یک انتقال معمولاً «کارمزد بابت انتقال وجه» است).
 """
 
 from __future__ import annotations
@@ -339,6 +345,8 @@ class MatchResult:
     both_debit_credit: list = field(default_factory=list)   # دسته ۱
     unknown_withdrawals: list = field(default_factory=list)  # دسته ۲: برداشت‌های ناشناس
     unpaid_payments: list = field(default_factory=list)      # دسته ۳: پرداخت‌های انجام نشده
+    transfers: list = field(default_factory=list)            # دسته ۴: انتقالی (اقتصاد نوین)
+    fees: list = field(default_factory=list)                 # دسته ۵: کارمزد (اقتصاد نوین)
     matched: list = field(default_factory=list)
     comparison: list = field(default_factory=list)           # همه‌ی گروه‌ها (PDF و اکسل) برای جدول نهایی
     excel_items: list = field(default_factory=list)          # اقلام دستور پرداخت اکسل با وضعیت رنگی
@@ -355,6 +363,27 @@ def _pdf_detail(row: dict) -> str:
     parts = [head, row.get("date") or "", row.get("description") or "",
              ("سریال: " + str(row["serial"])) if row.get("serial") else ""]
     return " | ".join(p for p in parts if p)
+
+
+def _enbank_row_category(row: dict) -> str | None:
+    """دسته‌ی شرح‌محور ردیف اقتصاد نوین: ``"fee"`` | ``"transfer"`` | None.
+
+    فقط برای بانک اقتصاد نوین (``enbank``) اعمال می‌شود و بر اساس متن شرح
+    تراکنش است. متن استخراج‌شده‌ی شرح ممکن است ترتیب کلماتش وارونه باشد
+    (مثلاً «وجه انتقال» به‌جای «انتقال وجه»)، پس هر دو ترتیب پذیرفته
+    می‌شود. «کارمزد» اولویت دارد چون شرح کارمزد یک انتقال معمولاً
+    «کارمزد بابت انتقال وجه» است.
+    """
+    if (row.get("bank_code") or "") != "enbank":
+        return None
+    desc = row.get("description") or ""
+    compact = desc.replace("ي", "ی").replace("ك", "ک")
+    compact = re.sub(r"[\s‌‍\u200f\u200e\-]+", "", compact)
+    if "کارمزد" in compact:
+        return "fee"
+    if "انتقالوجه" in compact or "وجهانتقال" in compact:
+        return "transfer"
+    return None
 
 
 def match_payments(excel_rows: list[dict], pdf_input,
@@ -384,6 +413,29 @@ def match_payments(excel_rows: list[dict], pdf_input,
     for row in pdf_rows:
         debit = row.get("debit") or 0
         credit = row.get("credit") or 0
+        # دسته‌های ۴ و ۵ (فقط اقتصاد نوین): انتقالی/کارمزد بر اساس شرح؛
+        # این ردیف‌ها وارد تطبیق پرداخت‌ها (گروه‌های بدهکار) نمی‌شوند.
+        enbank_cat = _enbank_row_category(row)
+        if enbank_cat is not None:
+            if debit or credit:
+                entry = {
+                    "date": row.get("date") or "",
+                    "time": row.get("time") or "",
+                    "description": row.get("description") or "",
+                    "beneficiary": row.get("beneficiary") or "",
+                    "debit": debit,
+                    "credit": credit,
+                    "serial": row.get("serial") or "",
+                    "account_code": row.get("account_code") or "",
+                    "branch": row.get("branch") or "",
+                    "bank_name": row.get("bank_name") or "",
+                    "source_file": row.get("source_file") or "",
+                }
+                if enbank_cat == "fee":
+                    result.fees.append(entry)
+                else:
+                    result.transfers.append(entry)
+            continue
         if debit and credit and debit == credit:
             result.both_debit_credit.append({
                 "date": row.get("date") or "",
@@ -675,6 +727,7 @@ def _write_sheet(ws, title, subtitle, headers, rows, amount_cols=(), widths=None
 def build_match_xlsx(match: MatchResult, output_path: str,
                      excel_name: str, pdf_name: str) -> None:
     from openpyxl import Workbook
+    from openpyxl.styles import PatternFill
 
     wb = Workbook()
 
@@ -693,6 +746,10 @@ def build_match_xlsx(match: MatchResult, output_path: str,
         ["برداشت‌های ناشناس (دسته ۲)", len(match.unknown_withdrawals), unknown_sum],
         ["پرداخت‌های انجام نشده (دسته ۳)", len(match.unpaid_payments), unpaid_sum],
         ["تطبیق‌شده (مطابق در اکسل و PDF)", len(match.matched), matched_sum],
+        ["انتقالی‌ها (دسته ۴ — فقط اقتصاد نوین)", len(match.transfers),
+         sum((e.get("debit") or 0) + (e.get("credit") or 0) for e in match.transfers)],
+        ["کارمزدها (دسته ۵ — فقط اقتصاد نوین)", len(match.fees),
+         sum((e.get("debit") or 0) + (e.get("credit") or 0) for e in match.fees)],
     ]
     _write_sheet(ws, "گزارش مقایسه‌ی دفتر پرداخت با صورت‌حساب بانکی", gen,
                  summary_headers, summary_rows, amount_cols={2}, widths=[52, 14, 24])
@@ -758,6 +815,36 @@ def build_match_xlsx(match: MatchResult, output_path: str,
                  "مبالغی که در دفتر پرداخت اکسل ثبت شده‌اند اما در صورت‌حساب (PDF) پرداخت نشده‌اند (یا مازاد اکسل).",
                  headers23, rows23(match.unpaid_payments),
                  amount_cols={5, 6, 7}, widths=widths23)
+
+    # ---- دسته‌های ۴ و ۵ (فقط اقتصاد نوین) ------------------------------------
+    cat_headers = ["ردیف", "تاریخ", "زمان", "شرح", "واریزکننده/ذینفع", "بدهکار",
+                   "بستانکار", "شماره سریال", "شعبه", "بانک / فایل PDF"]
+
+    def _cat_rows(entries):
+        return [[i + 1, e["date"], e["time"], e["description"], e["beneficiary"], e["debit"],
+                 e["credit"], e["serial"], e["branch"],
+                 " — ".join(p for p in (e.get("bank_name") or "", e.get("source_file") or "") if p)]
+                for i, e in enumerate(entries)]
+
+    def _color_sheet(ws, fill, n_cols):
+        for col in range(1, n_cols + 1):
+            ws.cell(row=1, column=col).fill = fill
+            ws.cell(row=2, column=col).fill = fill
+            ws.cell(row=4, column=col).fill = fill
+
+    ws5t = wb.create_sheet("دسته۴-انتقالی")
+    _write_sheet(ws5t, "دسته‌ی ۴: انتقالی‌ها (انتقال وجه — بانک اقتصاد نوین)",
+                 "ردیف‌هایی که در شرح آن‌ها «انتقال وجه» آمده است؛ در تطبیق پرداخت‌ها وارد نمی‌شوند.",
+                 cat_headers, _cat_rows(match.transfers),
+                 amount_cols={5, 6}, widths=[8, 14, 12, 34, 30, 20, 20, 16, 20, 28])
+    _color_sheet(ws5t, PatternFill("solid", fgColor="2563EB"), len(cat_headers))
+
+    ws6f = wb.create_sheet("دسته۵-کارمزد")
+    _write_sheet(ws6f, "دسته‌ی ۵: کارمزدها (بانک اقتصاد نوین)",
+                 "ردیف‌هایی که در شرح آن‌ها «کارمزد» آمده است؛ در تطبیق پرداخت‌ها وارد نمی‌شوند.",
+                 cat_headers, _cat_rows(match.fees),
+                 amount_cols={5, 6}, widths=[8, 14, 12, 34, 30, 20, 20, 16, 20, 28])
+    _color_sheet(ws6f, PatternFill("solid", fgColor="9333EA"), len(cat_headers))
 
     # ---- تطبیق‌شده -------------------------------------------------------------
     ws4 = wb.create_sheet("تطبیق‌شده")

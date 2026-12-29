@@ -251,6 +251,38 @@
                 </div>
             </div>
 
+            <div class="results-block" id="transfer-block" hidden>
+                <h4 class="cat-title-transfer">دسته‌ی ۴ — انتقالی <small id="transfer-caption"></small></h4>
+                <div class="table-scroll">
+                    <table class="result-table">
+                        <thead>
+                            <tr>
+                                <th>#</th><th>تاریخ</th><th>زمان</th><th>شرح</th>
+                                <th>واریزکننده / ذینفع</th><th>بدهکار</th><th>بستانکار</th>
+                                <th>شماره سریال</th><th>شعبه</th>
+                            </tr>
+                        </thead>
+                        <tbody id="transfer-body"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="results-block" id="fee-block" hidden>
+                <h4 class="cat-title-fee">دسته‌ی ۵ — کارمزد <small id="fee-caption"></small></h4>
+                <div class="table-scroll">
+                    <table class="result-table">
+                        <thead>
+                            <tr>
+                                <th>#</th><th>تاریخ</th><th>زمان</th><th>شرح</th>
+                                <th>واریزکننده / ذینفع</th><th>بدهکار</th><th>بستانکار</th>
+                                <th>شماره سریال</th><th>شعبه</th>
+                            </tr>
+                        </thead>
+                        <tbody id="fee-body"></tbody>
+                    </table>
+                </div>
+            </div>
+
             <div class="results-block">
                 <h4>مقایسه‌ی مبلغ PDF با مبلغ اکسل <small>بر اساس شبا (یا نام طرف مقابل) — مبالغ به ریال</small></h4>
                 <div class="table-scroll">
@@ -502,6 +534,12 @@
         const bothBlock = document.getElementById('both-block');
         const bothBody = document.getElementById('both-body');
         const bothCaption = document.getElementById('both-caption');
+        const transferBlock = document.getElementById('transfer-block');
+        const transferBody = document.getElementById('transfer-body');
+        const transferCaption = document.getElementById('transfer-caption');
+        const feeBlock = document.getElementById('fee-block');
+        const feeBody = document.getElementById('fee-body');
+        const feeCaption = document.getElementById('fee-caption');
         const downloadAgainBtn = document.getElementById('match-download-again');
         let lastReport = null;
 
@@ -706,6 +744,12 @@
             summaryBox.appendChild(summaryCard('sum-unknown', 'برداشت ناشناس — مازاد PDF', s.unknown, fmtAmt(s.unknown_amount)));
             summaryBox.appendChild(summaryCard('sum-unpaid', 'پرداخت انجام نشده — مازاد اکسل', s.unpaid, fmtAmt(s.unpaid_amount)));
             summaryBox.appendChild(summaryCard('sum-both', 'دسته ۱ — بدهکار = بستانکار', s.both, fmtAmt(s.both_amount)));
+            if ((s.transfers || 0) > 0) {
+                summaryBox.appendChild(summaryCard('sum-transfer', 'دسته ۴ — انتقالی (انتقال وجه)', s.transfers, fmtAmt(s.transfers_amount)));
+            }
+            if ((s.fees || 0) > 0) {
+                summaryBox.appendChild(summaryCard('sum-fee', 'دسته ۵ — کارمزد', s.fees, fmtAmt(s.fees_amount)));
+            }
 
             // دسته‌ی ۱: بدهکار = بستانکار
             bothBody.innerHTML = '';
@@ -728,6 +772,33 @@
                 tr.appendChild(cell(b.branch));
                 bothBody.appendChild(tr);
             });
+
+            // دسته‌های ۴ و ۵ (فقط اقتصاد نوین): انتقالی و کارمزد
+            const fillCat = (block, body, caption, items, cls, name) => {
+                body.innerHTML = '';
+                block.hidden = !items.length;
+                caption.textContent = items.length
+                    ? name + ' — ' + fmtNum(items.length) + ' ردیف'
+                    : '';
+                items.forEach((b, i) => {
+                    const tr = document.createElement('tr');
+                    tr.className = cls;
+                    tr.appendChild(cell(fmtNum(i + 1), 'num'));
+                    tr.appendChild(cell(b.date));
+                    tr.appendChild(cell(b.time));
+                    tr.appendChild(cell(b.description));
+                    tr.appendChild(cell(b.beneficiary));
+                    tr.appendChild(cell(fmtAmt(b.debit), 'num'));
+                    tr.appendChild(cell(fmtAmt(b.credit), 'num'));
+                    tr.appendChild(cell(b.serial));
+                    tr.appendChild(cell(b.branch));
+                    body.appendChild(tr);
+                });
+            };
+            fillCat(transferBlock, transferBody, transferCaption,
+                    data.transfer_items || [], 'row-transfer', 'انتقال وجه');
+            fillCat(feeBlock, feeBody, feeCaption,
+                    data.fee_items || [], 'row-fee', 'کارمزد');
 
             // مقایسه‌ی گروه‌ها: PDF در برابر اکسل
             comparisonBody.innerHTML = '';
