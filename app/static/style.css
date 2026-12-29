@@ -1176,3 +1176,31 @@ main.container, .container { animation: fade 0.4s ease-out both; }
     .results-download { width: 100%; justify-content: center; }
     .result-table { font-size: 0.75rem; }
 }
+
+/* ---- settings page --------------------------------------------------------- */
+.settings-intro { color: var(--muted); line-height: 1.9; margin: 6px 0 22px; }
+.settings-bank { margin: 0 0 30px; }
+.settings-bank h3 { margin: 0 0 10px; color: #1e3a8a; }
+.settings-add-form { display: flex; gap: 8px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+.settings-add-form input[type="text"] {
+    padding: 9px 12px; border: 1px solid var(--border, #cbd5e1); border-radius: 10px;
+    min-width: 240px; font: inherit; background: #fff;
+}
+.settings-add-form input[type="text"]:focus { outline: none; border-color: var(--accent-strong); box-shadow: 0 0 0 4px rgba(14, 165, 233, 0.18); }
+.inline-form { display: inline; }
+.btn-small { padding: 7px 16px; font-size: 0.85rem; }
+.btn-danger { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+.btn-danger:hover { background: #fecaca; }
+
+/* ---- match progress (two-stage processing) --------------------------------- */
+.match-progress {
+    margin: 16px 0 4px; padding: 14px 16px; border-radius: 14px;
+    border: 1px solid rgba(37, 99, 235, 0.35); background: rgba(239, 246, 255, 0.8);
+}
+.match-progress-stage { font-weight: 800; color: #1e40af; margin-bottom: 8px; }
+.match-progress-files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.progress-file { font-size: 0.9rem; color: #334155; display: flex; gap: 8px; align-items: baseline; }
+.progress-file::before { content: "•"; font-weight: 800; }
+.progress-detecting { color: #92400e; }
+.progress-detected { color: #166534; font-weight: 700; }
+.progress-failed { color: #b91c1c; }

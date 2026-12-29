@@ -8,6 +8,7 @@ SQLite file — appending only; nothing is ever deleted or overwritten.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
@@ -31,9 +32,14 @@ from app.db import (
     create_batch, create_upload, set_upload_status, finalize_batch,
     add_transaction, get_batch, list_uploads_for_batch, get_upload,
     list_transactions, list_recent_uploads, list_banks,
+    list_bank_accounts, add_bank_account, delete_bank_account,
+    bank_accounts_by_code,
 )
 from app.extraction import BANKS
-from app.extraction.detect import extract_bank_pdf
+from app.extraction.detect import (
+    extract_bank_pdf, detect_bank_code, extract_header_account,
+    registered_account_ok, UnsupportedBankError,
+)
 from app.services.match import (
     build_match_xlsx, match_payments, pdf_source_summary, read_ledger_excel,
     unify_pdf_rows,
@@ -99,6 +105,59 @@ async def index(request: Request, error: str | None = None,
     return templates.TemplateResponse(request, "index.html",
                                       {"banks": banks, "error": error,
                                        "match_error": match_error})
+
+
+@app.get("/settings", response_class=HTMLResponse)
+async def settings_page(request: Request, error: str | None = None,
+                        msg: str | None = None):
+    """تنظیمات: شماره‌حساب‌های خود شرکت برای هر بانک (چک دوم تشخیص خودکار)."""
+    conn = get_connection()
+    try:
+        ensure_schema(conn)
+        grouped = bank_accounts_by_code(conn)
+        created = {(r["bank_code"], r["account_number"]): r["created_at"]
+                   for r in list_bank_accounts(conn)}
+    finally:
+        conn.close()
+    banks = [{"code": a.code, "name_fa": a.name_fa,
+              "accounts": [{"account_number": acct,
+                            "created_at": created.get((a.code, acct), "")}
+                           for acct in sorted(grouped.get(a.code, set()))]}
+             for a in BANKS.values()]
+    return templates.TemplateResponse(request, "settings.html",
+                                      {"banks": banks, "error": error, "msg": msg})
+
+
+@app.post("/settings/accounts")
+async def settings_add_account(bank_code: str = Form(...),
+                               account_number: str = Form(...)):
+    if bank_code not in BANKS:
+        return RedirectResponse(
+            f"/settings?error={quote('بانک معتبر نیست')}", status_code=303)
+    conn = get_connection()
+    try:
+        ensure_schema(conn)
+        acct = add_bank_account(conn, bank_code, account_number)
+    finally:
+        conn.close()
+    if not acct:
+        return RedirectResponse(
+            f"/settings?error={quote('شماره حساب معتبر وارد کنید')}", status_code=303)
+    return RedirectResponse(
+        f"/settings?msg={quote('شماره حساب ثبت شد')}", status_code=303)
+
+
+@app.post("/settings/accounts/delete")
+async def settings_delete_account(bank_code: str = Form(...),
+                                  account_number: str = Form(...)):
+    conn = get_connection()
+    try:
+        ensure_schema(conn)
+        delete_bank_account(conn, bank_code, account_number)
+    finally:
+        conn.close()
+    return RedirectResponse(
+        f"/settings?msg={quote('شماره حساب حذف شد')}", status_code=303)
 
 
 @app.get("/history", response_class=HTMLResponse)
@@ -204,6 +263,205 @@ async def extract_files(request: Request,
 MAX_MATCH_PDF_FILES = 50
 
 
+# ---- پردازش دومرحله‌ای مقایسه (تشخیص بانک ← استخراج/مقایسه) -------------------
+# وضعیت هر اجرا در حافظه نگه داشته می‌شود تا فرانت‌اند بتواند مرحله‌به‌مرحله
+# پیشرفت را نشان دهد؛ همه‌ی داده‌ها هنگام پردازش در RAM هستند و مقایسه سریع است.
+
+_MATCH_JOBS: dict[str, dict] = {}
+
+
+class _MatchJobError(ValueError):
+    """خطای مرحله‌ای مقایسه که به کاربر نمایش داده می‌شود."""
+
+
+def _job_set(job: dict | None, **kw) -> None:
+    if job is not None:
+        job.update(kw)
+
+
+def _create_match_job(saved_pdfs) -> tuple[str, dict]:
+    # حذف اجراهای تمام‌شده‌ی قدیمی برای جلوگیری از رشد بی‌نهایت حافظه
+    while len(_MATCH_JOBS) > 50:
+        oldest_done = next((k for k, v in _MATCH_JOBS.items() if v.get("done")), None)
+        if oldest_done is None:
+            break
+        _MATCH_JOBS.pop(oldest_done, None)
+    job_id = uuid.uuid4().hex[:16]
+    job = {
+        "job_id": job_id,
+        "stage": "detect",
+        "message": "مرحله ۱: تشخیص بانک هر فایل PDF…",
+        "done": False,
+        "error": None,
+        "files": [{"filename": name, "bank_code": None, "bank_name": None,
+                   "account": None, "status": "pending", "error": None}
+                  for name, _ in saved_pdfs],
+        "result": None,
+    }
+    _MATCH_JOBS[job_id] = job
+    return job_id, job
+
+
+def _run_match_job(job, excel_original, excel_path, saved_pdfs, forced_bank,
+                   registered_accounts, tmp_xlsx: Path, want_b64: bool) -> dict:
+    """اجرای همگام مقایسه با گزارش مرحله‌ای؛ خروجی payload موفقیت.
+
+    ``saved_pdfs``: لیست ``(original_name, path)`` — فایل‌ها از قبل ذخیره‌اند.
+    در صورت خطای کاربرپسند ``_MatchJobError`` پرتاب می‌کند.
+    """
+    states = job["files"] if job is not None else [{} for _ in saved_pdfs]
+    try:
+        # ---- مرحله ۱: تشخیص بانک هر PDF (+ چک شماره حساب سربرگ) ----------
+        detected: list[tuple[str, str, str]] = []
+        failed: list[dict] = []
+        for idx, (original, pdf_path) in enumerate(saved_pdfs):
+            st = states[idx]
+            st.update(status="detecting", error=None)
+            try:
+                code = forced_bank or detect_bank_code(pdf_path)
+                if not code or code not in BANKS:
+                    raise UnsupportedBankError(
+                        "بانک این فایل PDF شناسایی نشد. بانک‌های پشتیبانی‌شده: "
+                        + "، ".join(a.name_fa for a in BANKS.values()))
+                account = extract_header_account(pdf_path, code)
+                if not registered_account_ok(code, account, registered_accounts):
+                    raise UnsupportedBankError(
+                        f"شماره صورتحساب سپرده «{account or 'نامشخص'}» برای "
+                        f"{BANKS[code].name_fa} در تنظیمات ثبت نشده است")
+                st.update(status="detected", bank_code=code,
+                          bank_name=BANKS[code].name_fa, account=account)
+                detected.append((original, pdf_path, code))
+            except Exception as e:
+                logger.warning("match stage1: detect failed for %s: %s", original, e)
+                st.update(status="failed", error=str(e))
+                failed.append({"filename": original, "error": str(e)})
+        if not detected:
+            detail = "؛ ".join(f"{x['filename']}: {x['error']}" for x in failed)
+            raise _MatchJobError(
+                "از هیچ‌کدام از فایل‌های PDF داده‌ای استخراج نشد"
+                + (" — " + detail if detail else ""))
+
+        # ---- مرحله ۲: استخراج اطلاعات و مقایسه ----------------------------
+        _job_set(job, stage="process",
+                 message="مرحله ۲: استخراج اطلاعات از PDFها و مقایسه با اکسل…")
+        try:
+            ledger_rows = read_ledger_excel(excel_path)
+        except Exception as e:
+            logger.exception("reading ledger failed")
+            raise _MatchJobError("خطا در خواندن فایل اکسل: " + str(e)) from e
+
+        sources: list[dict] = []
+        unified_rows: list[dict] = []
+        for original, pdf_path, code in detected:
+            idx = next(i for i, (n, _) in enumerate(saved_pdfs) if n == original)
+            st = states[idx]
+            st.update(status="processing")
+            try:
+                adapter = BANKS[code]
+                pdf_result = adapter.extract(pdf_path)
+                rows = unify_pdf_rows(code, adapter.name_fa, original, pdf_result)
+                sources.append(pdf_source_summary(
+                    original, code, adapter.name_fa, pdf_result, rows))
+                unified_rows.extend(rows)
+                st.update(status="processed")
+            except Exception as e:
+                logger.warning("match: pdf extract failed for %s: %s", original, e)
+                st.update(status="failed", error=str(e))
+                failed.append({"filename": original, "error": str(e)})
+        if not sources:
+            detail = "؛ ".join(f"{x['filename']}: {x['error']}" for x in failed)
+            raise _MatchJobError(
+                "از هیچ‌کدام از فایل‌های PDF داده‌ای استخراج نشد"
+                + (" — " + detail if detail else ""))
+
+        # ---- مرحله ۳: ساخت گزارش -------------------------------------------
+        _job_set(job, stage="report", message="مرحله ۳: ساخت گزارش…")
+        try:
+            match = match_payments(ledger_rows, unified_rows, sources=sources)
+            pdf_label = "، ".join(
+                f"{s['filename']} ({s['bank_name']})" for s in sources)
+            build_match_xlsx(match, str(tmp_xlsx), excel_original, pdf_label)
+        except Exception as e:
+            logger.exception("matching failed")
+            try:
+                tmp_xlsx.unlink(missing_ok=True)
+            except Exception:
+                pass
+            raise _MatchJobError("خطا در مقایسه‌ی فایل‌ها: " + str(e)) from e
+
+        logger.info(
+            "match done: excel=%s pdfs=%d (%s) failed_pdfs=%d both=%d unknown=%d unpaid=%d matched=%d",
+            excel_original, len(sources),
+            ", ".join(f"{s['filename']}:{s['bank_code']}" for s in sources),
+            len(failed),
+            len(match.both_debit_credit),
+            len(match.unknown_withdrawals), len(match.unpaid_payments),
+            len(match.matched))
+        if match.both_debit_credit:
+            logger.warning(
+                "match: %d PDF row(s) have equal debit & credit — see category 1 in the report",
+                len(match.both_debit_credit),
+            )
+
+        download_name = f"گزارش_مقایسه_{Path(excel_original).stem}.xlsx"
+        summary = {
+            "both": len(match.both_debit_credit),
+            "both_amount": sum(e.get("debit") or 0 for e in match.both_debit_credit),
+            "unknown": len(match.unknown_withdrawals),
+            "unknown_amount": sum(e["difference"] for e in match.unknown_withdrawals),
+            "unpaid": len(match.unpaid_payments),
+            "unpaid_amount": sum(e["difference"] for e in match.unpaid_payments),
+            "matched": len(match.matched),
+            "matched_amount": sum(e["pdf_amount"] for e in match.matched),
+            "transfers": len(match.transfers),
+            "transfers_amount": sum((e.get("debit") or 0) + (e.get("credit") or 0)
+                                     for e in match.transfers),
+            "fees": len(match.fees),
+            "fees_amount": sum((e.get("debit") or 0) + (e.get("credit") or 0)
+                                for e in match.fees),
+            "groups": len(match.comparison),
+            "excel_rows": match.excel_rows,
+            "pdf_rows": match.pdf_rows,
+            "pdf_files": len(sources),
+            "pdf_failed": len(failed),
+            "pdf_out_total": sum(s["out_total"] for s in sources),
+            "pdf_in_total": sum(s["in_total"] for s in sources),
+        }
+        payload = {
+            "ok": True,
+            "filename": download_name,
+            "summary": summary,
+            "comparison": match.comparison,
+            "excel_items": match.excel_items,
+            "both_items": match.both_debit_credit,
+            "transfer_items": match.transfers,
+            "fee_items": match.fees,
+            "sources": sources,
+            "pdf_errors": failed,
+            "excel_name": excel_original,
+            "pdf_name": pdf_label,
+        }
+        if want_b64:
+            try:
+                payload["report_b64"] = base64.b64encode(
+                    tmp_xlsx.read_bytes()).decode("ascii")
+            finally:
+                try:
+                    tmp_xlsx.unlink()
+                except Exception:
+                    logger.warning("could not remove temp match xlsx %s", tmp_xlsx)
+        _job_set(job, stage="done", done=True, result=payload,
+                 message="پایان — گزارش آماده است")
+        return payload
+    except _MatchJobError as e:
+        _job_set(job, stage="error", done=True, error=str(e), message="خطا در پردازش")
+        raise
+    except Exception as e:
+        logger.exception("match job failed")
+        _job_set(job, stage="error", done=True, error=str(e), message="خطا در پردازش")
+        raise _MatchJobError(str(e)) from e
+
+
 @app.post("/match")
 async def match_files(request: Request,
                       bank_code: str = Form("melli"),
@@ -274,108 +532,42 @@ async def match_files(request: Request,
     tmp_dir.mkdir(parents=True, exist_ok=True)
     tmp_xlsx = tmp_dir / f"match_{uid}.xlsx"
 
+    # شماره‌حساب‌های ثبت‌شده در تنظیمات (چک دوم تشخیص خودکار)
+    conn = get_connection()
     try:
-        ledger_rows = read_ledger_excel(str(excel_path))
-    except Exception as e:
-        logger.exception("reading ledger failed")
-        return _match_error("خطا در خواندن فایل اکسل: " + str(e))
+        ensure_schema(conn)
+        registered_accounts = bank_accounts_by_code(conn)
+    finally:
+        conn.close()
 
-    sources: list[dict] = []
-    failed: list[dict] = []
-    unified_rows: list[dict] = []
-    for original, pdf_path in saved_pdfs:
-        try:
-            code, pdf_result = extract_bank_pdf(str(pdf_path), forced_bank or None)
-            adapter = BANKS[code]
-            rows = unify_pdf_rows(code, adapter.name_fa, original, pdf_result)
-            sources.append(pdf_source_summary(
-                original, code, adapter.name_fa, pdf_result, rows))
-            unified_rows.extend(rows)
-        except Exception as e:
-            logger.warning("match: pdf extract failed for %s: %s", original, e)
-            failed.append({"filename": original, "error": str(e)})
+    saved_str = [(name, str(path)) for name, path in saved_pdfs]
 
-    if not sources:
-        detail = "؛ ".join(f"{x['filename']}: {x['error']}" for x in failed)
-        return _match_error(
-            "از هیچ‌کدام از فایل‌های PDF داده‌ای استخراج نشد" +
-            (" — " + detail if detail else ""))
+    if wants_json:
+        # اجرای دومرحله‌ای پس‌زمینه؛ فرانت‌اند پیشرفت را با polling می‌خواند
+        job_id, job = _create_match_job(saved_pdfs)
 
+        async def _runner():
+            try:
+                await asyncio.to_thread(
+                    _run_match_job, job, excel_original, str(excel_path),
+                    saved_str, forced_bank, registered_accounts, tmp_xlsx, True)
+            except Exception:
+                pass  # خطا داخل وضعیت job ثبت شده است
+
+        asyncio.create_task(_runner())
+        return JSONResponse({"ok": True, "job_id": job_id,
+                             "status_url": f"/match/jobs/{job_id}"})
+
+    # حالت بدون JS: اجرای همگام و دانلود مستقیم فایل گزارش (مثل قبل)
     try:
-        match = match_payments(ledger_rows, unified_rows, sources=sources)
-        pdf_label = "، ".join(
-            f"{s['filename']} ({s['bank_name']})" for s in sources)
-        build_match_xlsx(match, str(tmp_xlsx), excel_original, pdf_label)
-    except Exception as e:
-        logger.exception("matching failed")
+        _run_match_job(None, excel_original, str(excel_path), saved_str,
+                       forced_bank, registered_accounts, tmp_xlsx, False)
+    except _MatchJobError as e:
         try:
             tmp_xlsx.unlink(missing_ok=True)
         except Exception:
             pass
-        return _match_error("خطا در مقایسه‌ی فایل‌ها: " + str(e))
-
-    logger.info(
-        "match done: excel=%s pdfs=%d (%s) failed_pdfs=%d both=%d unknown=%d unpaid=%d matched=%d",
-        excel_original, len(sources),
-        ", ".join(f"{s['filename']}:{s['bank_code']}" for s in sources),
-        len(failed),
-        len(match.both_debit_credit),
-        len(match.unknown_withdrawals), len(match.unpaid_payments),
-        len(match.matched))
-    if match.both_debit_credit:
-        logger.warning(
-            "match: %d PDF row(s) have equal debit & credit — see category 1 in the report",
-            len(match.both_debit_credit),
-        )
-
-    download_name = f"گزارش_مقایسه_{Path(excel_original).stem}.xlsx"
-
-    if wants_json:
-        try:
-            report_bytes = tmp_xlsx.read_bytes()
-        finally:
-            try:
-                tmp_xlsx.unlink()
-            except Exception:
-                logger.warning("could not remove temp match xlsx %s", tmp_xlsx)
-        summary = {
-            "both": len(match.both_debit_credit),
-            "both_amount": sum(e.get("debit") or 0 for e in match.both_debit_credit),
-            "unknown": len(match.unknown_withdrawals),
-            "unknown_amount": sum(e["difference"] for e in match.unknown_withdrawals),
-            "unpaid": len(match.unpaid_payments),
-            "unpaid_amount": sum(e["difference"] for e in match.unpaid_payments),
-            "matched": len(match.matched),
-            "matched_amount": sum(e["pdf_amount"] for e in match.matched),
-            "transfers": len(match.transfers),
-            "transfers_amount": sum((e.get("debit") or 0) + (e.get("credit") or 0)
-                                     for e in match.transfers),
-            "fees": len(match.fees),
-            "fees_amount": sum((e.get("debit") or 0) + (e.get("credit") or 0)
-                                for e in match.fees),
-            "groups": len(match.comparison),
-            "excel_rows": match.excel_rows,
-            "pdf_rows": match.pdf_rows,
-            "pdf_files": len(sources),
-            "pdf_failed": len(failed),
-            "pdf_out_total": sum(s["out_total"] for s in sources),
-            "pdf_in_total": sum(s["in_total"] for s in sources),
-        }
-        return JSONResponse({
-            "ok": True,
-            "filename": download_name,
-            "report_b64": base64.b64encode(report_bytes).decode("ascii"),
-            "summary": summary,
-            "comparison": match.comparison,
-            "excel_items": match.excel_items,
-            "both_items": match.both_debit_credit,
-            "transfer_items": match.transfers,
-            "fee_items": match.fees,
-            "sources": sources,
-            "pdf_errors": failed,
-            "excel_name": excel_original,
-            "pdf_name": pdf_label,
-        })
+        return _match_error(str(e))
 
     def _iter(path: Path):
         try:
@@ -396,8 +588,27 @@ async def match_files(request: Request,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition":
                  f'attachment; filename="match_report_{uid}.xlsx"; '
-                 f"filename*=UTF-8''{quote(download_name)}"},
+                 f"filename*=UTF-8''{quote(f'گزارش_مقایسه_{Path(excel_original).stem}.xlsx')}"},
     )
+
+
+@app.get("/match/jobs/{job_id}")
+async def match_job_status(job_id: str):
+    """وضعیت اجرای دومرحله‌ای مقایسه (polling فرانت‌اند)."""
+    job = _MATCH_JOBS.get(job_id)
+    if job is None:
+        return JSONResponse({"ok": False, "error": "اجرای موردنظر یافت نشد"},
+                            status_code=404)
+    return JSONResponse({
+        "ok": True,
+        "job_id": job["job_id"],
+        "stage": job["stage"],
+        "message": job["message"],
+        "done": job["done"],
+        "error": job["error"],
+        "files": job["files"],
+        "result": job["result"] if job["done"] and not job["error"] else None,
+    })
 
 
 @app.get("/batches/{batch_id}", response_class=HTMLResponse)

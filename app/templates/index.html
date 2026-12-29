@@ -17,6 +17,7 @@
         <nav class="nav-links">
             <a href="/">صفحه‌ی اصلی</a>
             <a href="/history">تاریخچه‌ی پردازش‌ها</a>
+            <a href="/settings">تنظیمات</a>
         </nav>
     </div>
 </header>
@@ -211,6 +212,11 @@
                     </button>
                     <span class="match-note">نتیجه همین‌جا در جدول رنگی نمایش داده می‌شود و فایل اکسل هم با شیت‌های خلاصه، سه دسته و تطبیق‌شده‌ها دانلود می‌شود</span>
                 </div>
+            </div>
+
+            <div class="match-progress" id="match-progress" hidden>
+                <div class="match-progress-stage" id="match-progress-stage"></div>
+                <ul class="match-progress-files" id="match-progress-files"></ul>
             </div>
 
             <div class="match-success" id="match-success" role="status" hidden>
@@ -541,6 +547,9 @@
         const feeBlock = document.getElementById('fee-block');
         const feeBody = document.getElementById('fee-body');
         const feeCaption = document.getElementById('fee-caption');
+        const progressBox = document.getElementById('match-progress');
+        const progressStage = document.getElementById('match-progress-stage');
+        const progressFiles = document.getElementById('match-progress-files');
         const downloadAgainBtn = document.getElementById('match-download-again');
         let lastReport = null;
 
@@ -887,6 +896,55 @@
             });
         }
 
+        function renderProgress(st) {
+            progressStage.textContent = st.message || '';
+            progressFiles.innerHTML = '';
+            (st.files || []).forEach((f) => {
+                const li = document.createElement('li');
+                li.className = 'progress-file progress-' + (f.status || 'pending');
+                let text = f.filename;
+                if (f.status === 'detected' || f.status === 'processed') {
+                    text += ' ← ' + (f.bank_name || f.bank_code || '');
+                    if (f.account) text += ' (حساب ' + f.account + ')';
+                } else if (f.status === 'detecting') {
+                    text += ' — در حال تشخیص بانک…';
+                } else if (f.status === 'processing') {
+                    text += ' — در حال پردازش…';
+                } else if (f.status === 'failed') {
+                    text += ' — خطا: ' + (f.error || '');
+                }
+                li.textContent = text;
+                progressFiles.appendChild(li);
+            });
+        }
+
+        async function pollJob(jobId) {
+            progressBox.hidden = false;
+            try {
+                while (true) {
+                    const r = await fetch('/match/jobs/' + jobId, {
+                        headers: { 'Accept': 'application/json' },
+                    });
+                    const st = await r.json();
+                    if (!st || !st.ok) {
+                        showErr((st && st.error) || 'خطا در دریافت وضعیت پردازش');
+                        return null;
+                    }
+                    renderProgress(st);
+                    if (st.done) {
+                        if (st.error) {
+                            showErr(st.error);
+                            return null;
+                        }
+                        return st.result;
+                    }
+                    await new Promise((res) => setTimeout(res, 700));
+                }
+            } finally {
+                progressBox.hidden = true;
+            }
+        }
+
         function resetBtn() {
             if (!btn) return;
             btn.disabled = false;
@@ -914,6 +972,7 @@
             btn.classList.add('is-loading');
             if (btnLabel) btnLabel.textContent = 'در حال مقایسه…';
             resultsBox.hidden = true;
+            progressBox.hidden = true;
             lastReport = null;
 
             try {
@@ -930,6 +989,11 @@
                     if (!res.ok || !data || !data.ok) {
                         showErr((data && data.error) || 'خطا در مقایسه‌ی فایل‌ها — لطفاً دوباره تلاش کنید');
                         return;
+                    }
+                    if (data.job_id) {
+                        const finalData = await pollJob(data.job_id);
+                        if (!finalData) return;
+                        data = finalData;
                     }
                     const blob = b64ToBlob(data.report_b64,
                         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');

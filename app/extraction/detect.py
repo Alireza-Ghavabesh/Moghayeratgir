@@ -42,6 +42,12 @@ BANK_SIGNATURES: dict[str, tuple[tuple[str, ...], ...]] = {
 
 _MIN_SCORE = 2
 
+# عبارت سربرگ صفحه اول که کنارش شماره حساب صورتحساب می‌آید، به‌ازای هر بانک.
+# فعلاً فقط اقتصاد نوین: «صورتحساب سپرده 1905-850-7465182-2» در بالای PDF.
+_BANK_HEADER_ACCOUNT_PHRASES: dict[str, tuple[str, ...]] = {
+    "enbank": ("صورتحساب سپرده",),
+}
+
 
 class UnsupportedBankError(ValueError):
     """بانک فایل PDF در میان بانک‌های پشتیبانی‌شده شناسایی نشد."""
@@ -97,6 +103,47 @@ def detect_bank_code(path: str) -> str | None:
         return None
     code, best = max(scores.items(), key=lambda kv: kv[1])
     return code if best >= _MIN_SCORE else None
+
+
+def extract_header_account(path: str, bank_code: str) -> str | None:
+    """شماره حساب مندرج در سربرگ صفحه اول برای بانک داده‌شده (ارقام فقط).
+
+    بر اساس عبارت شناخته‌شده‌ی سربرگ هر بانک (مثل «صورتحساب سپرده» در
+    اقتصاد نوین) شماره‌ی مجاور آن را از متن صفحه‌ی اول پیدا می‌کند؛
+    ترتیب استخراج PDF (شماره قبل یا بعد از عبارت) هر دو پوشش داده می‌شود.
+    اگر بانک الگوی سربرگ نداشته باشد یا شماره پیدا نشود: None.
+    """
+    phrases = _BANK_HEADER_ACCOUNT_PHRASES.get(bank_code or "")
+    if not phrases:
+        return None
+    compact = _sig_norm(_first_page_corpus(path))
+    for phrase in phrases:
+        # ترتیب کلمات در متن استخراج‌شده ممکن است وارونه باشد
+        # («سپرده صورتحساب» به‌جای «صورتحساب سپرده») — هر دو ترتیب را بگرد.
+        variants = {phrase, " ".join(reversed(phrase.split()))}
+        for variant in variants:
+            p = re.escape(_sig_norm(variant))
+            m = (re.search(r"(\d[\d\-]*\d)" + p, compact)
+                 or re.search(p + r"(\d[\d\-]*\d)", compact))
+            if m:
+                digits = re.sub(r"\D", "", m.group(1))
+                if len(digits) >= 8:
+                    return digits
+    return None
+
+
+def registered_account_ok(bank_code: str, account: str | None,
+                          registered_accounts: dict[str, set[str]] | None) -> bool:
+    """چک دوم تشخیص: شماره حساب سربرگ باید در حساب‌های ثبت‌شده‌ی بانک باشد.
+
+    اگر برای بانکی هیچ حسابی در تنظیمات ثبت نشده باشد، چک رد می‌شود
+    (رفتار قبلی: فقط امتیاز سرستون‌ها). در غیر این صورت شماره‌ی سربرگ
+    باید دقیقاً یکی از شماره‌های ثبت‌شده باشد.
+    """
+    regs = (registered_accounts or {}).get(bank_code or "") or set()
+    if not regs:
+        return True
+    return bool(account) and account in regs
 
 
 def supported_bank_names() -> str:

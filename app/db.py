@@ -9,6 +9,7 @@ HARD RULE (see README): the database is APPEND-ONLY.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -61,6 +62,13 @@ CREATE TABLE IF NOT EXISTS banks (
     adapter TEXT NOT NULL,
     active INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS bank_accounts (
+    bank_code TEXT NOT NULL,
+    account_number TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (bank_code, account_number)
 );
 
 CREATE TABLE IF NOT EXISTS batches (
@@ -238,3 +246,63 @@ def list_banks(conn: sqlite3.Connection):
     return conn.execute(
         "SELECT * FROM banks ORDER BY code ASC"
     ).fetchall()
+
+
+# ---- bank account settings (چک دوم تشخیص خودکار بانک) -----------------------
+# شماره‌حساب‌های خود شرکت برای هر بانک که کاربر در تنظیمات ثبت می‌کند؛
+# هنگام تشخیص خودکار PDF، شماره حساب مندرج در سربرگ صورتحساب با این
+# فهرست چک می‌شود. شماره‌ها فقط به‌صورت ارقام (بدون خط تیره/فاصله) ذخیره
+# می‌شوند تا قالب نمایش در PDF مهم نباشد.
+
+_ACCOUNT_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "0123456789" * 2)
+
+
+def normalize_account_number(value) -> str:
+    """فقط ارقام شماره حساب (تبدیل ارقام فارسی/عربی و حذف جداکننده‌ها)."""
+    if value is None:
+        return ""
+    return re.sub(r"\D", "", str(value).translate(_ACCOUNT_DIGITS))
+
+
+def list_bank_accounts(conn: sqlite3.Connection, bank_code: str | None = None):
+    if bank_code:
+        return conn.execute(
+            "SELECT bank_code, account_number, created_at FROM bank_accounts "
+            "WHERE bank_code = ? ORDER BY account_number",
+            (bank_code,),
+        ).fetchall()
+    return conn.execute(
+        "SELECT bank_code, account_number, created_at FROM bank_accounts "
+        "ORDER BY bank_code ASC, account_number ASC"
+    ).fetchall()
+
+
+def bank_accounts_by_code(conn: sqlite3.Connection) -> dict[str, set[str]]:
+    """نگاشت کد بانک ← مجموعه‌ی شماره حساب‌های ثبت‌شده (ارقام فقط)."""
+    grouped: dict[str, set[str]] = {}
+    for row in list_bank_accounts(conn):
+        grouped.setdefault(row["bank_code"], set()).add(row["account_number"])
+    return grouped
+
+
+def add_bank_account(conn: sqlite3.Connection, bank_code: str, account_number) -> str:
+    """ثبت شماره حساب برای بانک؛ خروجی شماره‌ی نرمال‌شده (یا '' اگر نامعتبر)."""
+    acct = normalize_account_number(account_number)
+    if not acct:
+        return ""
+    conn.execute(
+        "INSERT OR IGNORE INTO bank_accounts (bank_code, account_number) VALUES (?, ?)",
+        (bank_code, acct),
+    )
+    conn.commit()
+    return acct
+
+
+def delete_bank_account(conn: sqlite3.Connection, bank_code: str, account_number) -> None:
+    """حذف شماره حساب از تنظیمات (فقط داده‌ی تنظیمات، نه داده‌های پردازش)."""
+    acct = normalize_account_number(account_number)
+    conn.execute(
+        "DELETE FROM bank_accounts WHERE bank_code = ? AND account_number = ?",
+        (bank_code, acct),
+    )
+    conn.commit()
