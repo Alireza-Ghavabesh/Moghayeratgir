@@ -38,7 +38,7 @@ from app.db import (
 from app.extraction import BANKS
 from app.extraction.detect import (
     extract_bank_pdf, detect_bank_code, extract_header_account,
-    registered_account_ok, UnsupportedBankError,
+    extract_header_account_any, registered_account_ok, UnsupportedBankError,
 )
 from app.services.match import (
     build_match_xlsx, match_payments, pdf_source_summary, read_ledger_excel,
@@ -338,12 +338,24 @@ def _run_match_job(job, excel_original, excel_path, saved_pdfs, forced_bank,
             st = states[idx]
             st.update(status="detecting", error=None)
             try:
-                code = forced_bank or detect_bank_code(pdf_path)
+                code = forced_bank or None
+                account = None
+                if not code:
+                    # چک اول: شماره حساب سربرگ در تنظیمات کدام بانک ثبت شده؟
+                    any_acct = extract_header_account_any(pdf_path)
+                    if any_acct:
+                        for reg_code, accts in (registered_accounts or {}).items():
+                            if reg_code in BANKS and any_acct in accts:
+                                code, account = reg_code, any_acct
+                                break
+                if not code:
+                    code = detect_bank_code(pdf_path)
                 if not code or code not in BANKS:
                     raise UnsupportedBankError(
                         "بانک این فایل PDF شناسایی نشد. بانک‌های پشتیبانی‌شده: "
                         + "، ".join(a.name_fa for a in BANKS.values()))
-                account = extract_header_account(pdf_path, code)
+                if account is None:
+                    account = extract_header_account(pdf_path, code)
                 if not registered_account_ok(code, account, registered_accounts):
                     raise UnsupportedBankError(
                         f"شماره صورتحساب سپرده «{account or 'نامشخص'}» برای "

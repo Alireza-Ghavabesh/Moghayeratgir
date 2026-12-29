@@ -38,6 +38,19 @@ BANK_SIGNATURES: dict[str, tuple[tuple[str, ...], ...]] = {
         ("برگه/شماره", "شماره برگه"),
         ("شناسه واریز",),
     ),
+    # سرستون‌های توسعه صادرات با صادرات یکسان است؛ امتیاز این بانک از
+    # عبارت‌های اختصاصی شرح/نوار شبا و نام بانک می‌آید تا از صادرات جلو بزند.
+    "tosee": (
+        ("بانک توسعه صادرات", "صادرات توسعه بانک"),
+        ("توسعه صادرات", "صادرات توسعه"),
+        # ترتیب کلمات در متن استخراج‌شده ممکن است وارونه باشد
+        ("کارمزد سبا", "سبا کارمزد"),
+        ("صورتحساب اینترنتی", "اینترنتی صورتحساب"),
+        ("LMAP",),
+        ("GPAC",),
+        ("RTGS",),
+        ("SGTR",),
+    ),
 }
 
 _MIN_SCORE = 2
@@ -46,6 +59,7 @@ _MIN_SCORE = 2
 # فعلاً فقط اقتصاد نوین: «صورتحساب سپرده 1905-850-7465182-2» در بالای PDF.
 _BANK_HEADER_ACCOUNT_PHRASES: dict[str, tuple[str, ...]] = {
     "enbank": ("صورتحساب سپرده",),
+    "tosee": ("شماره حساب",),
 }
 
 
@@ -105,31 +119,48 @@ def detect_bank_code(path: str) -> str | None:
     return code if best >= _MIN_SCORE else None
 
 
-def extract_header_account(path: str, bank_code: str) -> str | None:
-    """شماره حساب مندرج در سربرگ صفحه اول برای بانک داده‌شده (ارقام فقط).
-
-    بر اساس عبارت شناخته‌شده‌ی سربرگ هر بانک (مثل «صورتحساب سپرده» در
-    اقتصاد نوین) شماره‌ی مجاور آن را از متن صفحه‌ی اول پیدا می‌کند؛
-    ترتیب استخراج PDF (شماره قبل یا بعد از عبارت) هر دو پوشش داده می‌شود.
-    اگر بانک الگوی سربرگ نداشته باشد یا شماره پیدا نشود: None.
-    """
-    phrases = _BANK_HEADER_ACCOUNT_PHRASES.get(bank_code or "")
-    if not phrases:
-        return None
+def _extract_account_with_phrases(path: str, phrases: tuple[str, ...]) -> str | None:
+    """شماره‌ی مجاور یکی از عبارت‌های سربرگ در متن صفحه‌ی اول (ارقام فقط)."""
     compact = _sig_norm(_first_page_corpus(path))
     for phrase in phrases:
         # ترتیب کلمات در متن استخراج‌شده ممکن است وارونه باشد
         # («سپرده صورتحساب» به‌جای «صورتحساب سپرده») — هر دو ترتیب را بگرد.
+        # بین عبارت و شماره ممکن است جداکننده باشد (مثل «شماره حساب: 01000…»).
         variants = {phrase, " ".join(reversed(phrase.split()))}
         for variant in variants:
             p = re.escape(_sig_norm(variant))
-            m = (re.search(r"(\d[\d\-]*\d)" + p, compact)
-                 or re.search(p + r"(\d[\d\-]*\d)", compact))
+            m = (re.search(r"(\d[\d\-]*\d)[\s:\-=]*" + p, compact)
+                 or re.search(p + r"[\s:\-=]*(\d[\d\-]*\d)", compact))
             if m:
                 digits = re.sub(r"\D", "", m.group(1))
                 if len(digits) >= 8:
                     return digits
     return None
+
+
+def extract_header_account(path: str, bank_code: str) -> str | None:
+    """شماره حساب مندرج در سربرگ صفحه اول برای بانک داده‌شده (ارقام فقط).
+
+    بر اساس عبارت شناخته‌شده‌ی سربرگ هر بانک (مثل «صورتحساب سپرده» در
+    اقتصاد نوین یا «شماره حساب» در توسعه صادرات) شماره‌ی مجاور آن را از
+    متن صفحه‌ی اول پیدا می‌کند؛ ترتیب استخراج PDF (شماره قبل یا بعد از
+    عبارت) و جداکننده‌های بین آن‌ها هر دو پوشش داده می‌شود. اگر بانک
+    الگوی سربرگ نداشته باشد یا شماره پیدا نشود: None.
+    """
+    phrases = _BANK_HEADER_ACCOUNT_PHRASES.get(bank_code or "")
+    if not phrases:
+        return None
+    return _extract_account_with_phrases(path, phrases)
+
+
+def extract_header_account_any(path: str) -> str | None:
+    """شماره حساب سربرگ بدون دانستن بانک (برای تطبیق با حساب‌های ثبت‌شده).
+
+    در جدول اطلاعات بالای صورتحساب‌ها عبارت «شماره حساب» کنار شماره‌ی
+    حساب صاحب حساب می‌آید؛ اگر آن شماره در تنظیمات برای بانکی ثبت شده
+    باشد، همان بانک برنده‌ی تشخیص است.
+    """
+    return _extract_account_with_phrases(path, ("شماره حساب",))
 
 
 def registered_account_ok(bank_code: str, account: str | None,
