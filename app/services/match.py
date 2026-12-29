@@ -5,9 +5,11 @@
     شماره دستور پرداخت | مبلغ | شماره حساب بانکی (خودمان) |
     شماره حساب بانکی طرف مقابل (شبا) | لیست شماره درخواست پرداخت | نام طرف مقابل
 
-مبنای تطبیق «شبا» است: مبالغ اکسل برای هر شبا جمع زده می‌شود و با «مجموع
-بدهکار» همان شخص در PDF مقایسه می‌شود (ستون بدهکار PDF به‌ازای هر نفر،
-مجموع واریزی/برداشت‌هاست، نه هر تراکنش تکی).
+مبنای تطبیق «شبا» است: ابتدا در هر شبا، ردیف‌های PDF با ردیف‌های اکسل
+بر اساس مبلغ دقیق تک‌به‌تک تطبیق داده می‌شوند (هر حواله‌ی بانک با همان
+دستور پرداخت)؛ اگر باقی‌مانده‌ها جمعاً برابر شدند (ردیف‌های تجمیعی بانک
+ملت که بدهکار هر نفر یک جمع است، نه تراکنش تکی)، آن‌ها هم مطابق‌اند.
+مازاد هر طرف پس از این تطبیق، دسته‌ی ۲ یا ۳ می‌شود.
 
 سه دسته‌ی گزارش:
     ۱) مبلغ هم‌زمان در بدهکار و بستانکار (یکسان) — ثبت و اطلاع‌رسانی.
@@ -449,11 +451,10 @@ def match_payments(excel_rows: list[dict], pdf_input,
         group["amount"] += row["amount"]
         group["rows"].append(row)
 
-    def common_fields(pg, eg):
-        pdf_rows = pg["rows"] if pg else []
-        excel_g_rows = eg["rows"] if eg else []
+    def _entry_fields(pg, eg, pdf_sub, excel_sub):
+        """فیلدهای مشترک گزارش برای زیرمجموعه‌ی مشخصی از ردیف‌های یک گروه."""
         own_accounts = []
-        for r in excel_g_rows:
+        for r in (excel_sub or (eg["rows"] if eg else [])):
             acc = r.get("own_account") or ""
             if acc and acc not in own_accounts:
                 own_accounts.append(acc)
@@ -462,61 +463,106 @@ def match_payments(excel_rows: list[dict], pdf_input,
             "counterparty_name": (eg["counterparty_name"] if eg else "")
                                  or (pg["beneficiary"] if pg else ""),
             "own_accounts": "، ".join(own_accounts),
-            "pdf_banks": "، ".join(pg["banks"]) if pg else "",
-            "pdf_files": "، ".join(pg["files"]) if pg else "",
-            "pdf_details": "\n".join(_pdf_detail(r) for r in pdf_rows),
-            "payment_orders": "، ".join(r["payment_order_no"] for r in excel_g_rows
-                                        if r["payment_order_no"]),
-            "request_lists": "، ".join(r["request_list"] for r in excel_g_rows
+            "pdf_banks": ("، ".join(pg["banks"]) if pg else ""),
+            "pdf_files": ("، ".join(pg["files"]) if pg else ""),
+            "pdf_details": "\n".join(_pdf_detail(r) for r in pdf_sub),
+            "payment_orders": "، ".join(r["payment_order_no"] for r in excel_sub
+                                       if r["payment_order_no"]),
+            "request_lists": "، ".join(r["request_list"] for r in excel_sub
                                        if r["request_list"]),
-            "pdf_count": len(pdf_rows),
-            "excel_count": len(excel_g_rows),
+            "pdf_count": len(pdf_sub),
+            "excel_count": len(excel_sub),
         }
 
     comparison = []
-    status_by_key: dict[str, str] = {}
     status_labels = {"matched": "مطابق", "unknown": "برداشت ناشناس",
                      "unpaid": "پرداخت انجام نشده"}
-    for key in sorted(set(pdf_groups) | set(excel_groups)):
-        pg = pdf_groups.get(key)
-        eg = excel_groups.get(key)
-        # تطبیق بر اساس شبا وقتی کلیدها از نوع نام باشند هم نام‌محور است؛
-        # شباهای PDF و اکسل هر دو با پیشوند shba: ساخته شده‌اند.
-        pdf_amount = pg["amount"] if pg else 0
-        excel_amount = eg["amount"] if eg else 0
-        entry = common_fields(pg, eg)
-        entry.update({"pdf_amount": pdf_amount, "excel_amount": excel_amount})
+    matched_excel_ids: set[int] = set()
+    matched_amount_by_key: dict[str, int] = {}
 
-        if pg and eg and pdf_amount == excel_amount:
-            status = "matched"
-            result.matched.append(entry)
-        elif pdf_amount > excel_amount:
-            status = "unknown"
-            entry["difference"] = pdf_amount - excel_amount
-            entry["source"] = "فقط در PDF" if not eg else "مازاد PDF نسبت به اکسل"
-            result.unknown_withdrawals.append(entry)
-        else:
-            status = "unpaid"
-            entry["difference"] = excel_amount - pdf_amount
-            entry["source"] = "فقط در اکسل" if not pg else "مازاد اکسل نسبت به PDF"
-            result.unpaid_payments.append(entry)
-
-        status_by_key[key] = status
+    def _add_comparison(entry, status, diff_kind):
         comparison.append({
             "shba": entry["shba"],
             "counterparty_name": entry["counterparty_name"],
             "pdf_banks": entry["pdf_banks"],
             "pdf_files": entry["pdf_files"],
-            "pdf_amount": pdf_amount,
-            "excel_amount": excel_amount,
+            "pdf_amount": entry["pdf_amount"],
+            "excel_amount": entry["excel_amount"],
             "difference": entry.get("difference", 0),
-            "difference_kind": entry.get("source", "برابر"),
+            "difference_kind": diff_kind,
             "status": status,
             "status_label": status_labels[status],
             "pdf_count": entry["pdf_count"],
             "excel_count": entry["excel_count"],
             "payment_orders": entry["payment_orders"],
         })
+
+    for key in sorted(set(pdf_groups) | set(excel_groups)):
+        pg = pdf_groups.get(key)
+        eg = excel_groups.get(key)
+        pdf_rows_all = pg["rows"] if pg else []
+        excel_rows_all = eg["rows"] if eg else []
+
+        # ---- تطبیق ردیفی داخل گروه -------------------------------------------
+        # ۱) تطبیق تک‌به‌تک بر اساس مبلغ دقیق (هر ردیف PDF حواله با همان
+        #    ردیف دستور پرداخت)؛ ۲) اگر باقی‌مانده‌ها جمعاً برابر شدند،
+        #    ردیف‌های تجمیعی (مثل ملت که بدهکار هر نفر یک جمع است) هم مطابق‌اند.
+        excel_by_amount: dict[int, list[int]] = {}
+        for idx, r in enumerate(excel_rows_all):
+            excel_by_amount.setdefault(r["amount"], []).append(idx)
+        matched_pdf_idx: set[int] = set()
+        matched_excel_idx: set[int] = set()
+        for p_idx, prow in enumerate(pdf_rows_all):
+            queue = excel_by_amount.get(prow.get("debit") or 0)
+            if queue:
+                matched_excel_idx.add(queue.pop(0))
+                matched_pdf_idx.add(p_idx)
+        rest_pdf_idx = [i for i in range(len(pdf_rows_all)) if i not in matched_pdf_idx]
+        rest_excel_idx = [i for i in range(len(excel_rows_all)) if i not in matched_excel_idx]
+        rest_pdf_amt = sum((pdf_rows_all[i].get("debit") or 0) for i in rest_pdf_idx)
+        rest_excel_amt = sum(excel_rows_all[i]["amount"] for i in rest_excel_idx)
+        if rest_pdf_idx and rest_excel_idx and rest_pdf_amt == rest_excel_amt:
+            matched_pdf_idx.update(rest_pdf_idx)
+            matched_excel_idx.update(rest_excel_idx)
+            rest_pdf_idx, rest_excel_idx = [], []
+            rest_pdf_amt = rest_excel_amt = 0
+
+        matched_pdf_rows = [pdf_rows_all[i] for i in sorted(matched_pdf_idx)]
+        matched_excel_rows = [excel_rows_all[i] for i in sorted(matched_excel_idx)]
+        matched_pdf_amt = sum((r.get("debit") or 0) for r in matched_pdf_rows)
+        matched_excel_amt = sum(r["amount"] for r in matched_excel_rows)
+        matched_amount_by_key[key] = matched_excel_amt
+        for r in matched_excel_rows:
+            matched_excel_ids.add(id(r))
+
+        # بخش مطابق گروه
+        if matched_pdf_rows or matched_excel_rows:
+            entry = _entry_fields(pg, eg, matched_pdf_rows, matched_excel_rows)
+            entry.update({"pdf_amount": matched_pdf_amt,
+                          "excel_amount": matched_excel_amt,
+                          "difference": 0, "source": "برابر"})
+            result.matched.append(entry)
+            _add_comparison(entry, "matched", "برابر")
+
+        # مازاد PDF نسبت به اکسل (برداشت ناشناس)
+        if rest_pdf_idx:
+            sub = [pdf_rows_all[i] for i in rest_pdf_idx]
+            entry = _entry_fields(pg, eg, sub, [])
+            entry.update({"pdf_amount": rest_pdf_amt, "excel_amount": 0,
+                          "difference": rest_pdf_amt,
+                          "source": "فقط در PDF" if not eg else "مازاد PDF نسبت به اکسل"})
+            result.unknown_withdrawals.append(entry)
+            _add_comparison(entry, "unknown", entry["source"])
+
+        # مازاد اکسل نسبت به PDF (پرداخت انجام نشده)
+        if rest_excel_idx:
+            sub = [excel_rows_all[i] for i in rest_excel_idx]
+            entry = _entry_fields(pg, eg, [], sub)
+            entry.update({"pdf_amount": 0, "excel_amount": rest_excel_amt,
+                          "difference": rest_excel_amt,
+                          "source": "فقط در اکسل" if not pg else "مازاد اکسل نسبت به PDF"})
+            result.unpaid_payments.append(entry)
+            _add_comparison(entry, "unpaid", entry["source"])
 
     order = {"matched": 0, "unknown": 1, "unpaid": 2}
     result.comparison = sorted(
@@ -532,17 +578,19 @@ def match_payments(excel_rows: list[dict], pdf_input,
             key = "name:" + row["counterparty_name"]
         else:
             key = f"row:{row['excel_row']}"
-        status = status_by_key.get(key, "unpaid")
         group_pdf = pdf_groups[key]["amount"] if key in pdf_groups else 0
         group_excel = excel_groups[key]["amount"] if key in excel_groups else row["amount"]
-        if status == "matched":
+        if id(row) in matched_excel_ids:
             item_status, item_label = "found", "پیدا شد"
-        elif status == "unknown":
-            item_status, item_label = "found-extra", "پیدا شد (PDF بیشتر)"
         elif group_pdf <= 0:
             item_status, item_label = "missing", "پیدا نشد"
-        else:
+        elif matched_amount_by_key.get(key, 0) > 0:
+            # در این گروه پرداختی انجام شده ولی این قلم مشخص پرداخت نشده
+            item_status, item_label = "missing", "پیدا نشد"
+        elif group_pdf < group_excel:
             item_status, item_label = "partial", "ناقص (PDF کمتر)"
+        else:
+            item_status, item_label = "missing", "پیدا نشد"
         result.excel_items.append({
             "excel_row": row["excel_row"],
             "payment_order_no": row["payment_order_no"],
@@ -558,6 +606,8 @@ def match_payments(excel_rows: list[dict], pdf_input,
             "status_label": item_label,
         })
     return result
+
+
 
 
 # ---------------------------------------------------------------------------
