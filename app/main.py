@@ -33,7 +33,7 @@ from app.db import (
     add_transaction, get_batch, list_uploads_for_batch, get_upload,
     list_transactions, list_recent_uploads, list_banks,
     list_bank_accounts, add_bank_account, delete_bank_account,
-    bank_accounts_by_code,
+    bank_accounts_by_code, normalize_account_number,
 )
 from app.extraction import BANKS
 from app.extraction.detect import (
@@ -130,21 +130,41 @@ async def settings_page(request: Request, error: str | None = None,
 
 @app.post("/settings/accounts")
 async def settings_add_account(bank_code: str = Form(...),
-                               account_number: str = Form(...)):
+                               account_numbers: str = Form(...)):
+    """ثبت گروهی شماره‌حساب‌ها: هر خط (یا جداشده با کاما/نقطه‌ویرگول) یک حساب."""
     if bank_code not in BANKS:
         return RedirectResponse(
             f"/settings?error={quote('بانک معتبر نیست')}", status_code=303)
+    tokens = [t for t in re.split(r"[\n\r,;]+", account_numbers or "") if t.strip()]
+    if not tokens:
+        return RedirectResponse(
+            f"/settings?error={quote('شماره حسابی وارد نشده است')}", status_code=303)
     conn = get_connection()
     try:
         ensure_schema(conn)
-        acct = add_bank_account(conn, bank_code, account_number)
+        existing = {r["account_number"]
+                    for r in list_bank_accounts(conn, bank_code)}
+        added = duplicates = invalid = 0
+        for token in tokens:
+            acct = normalize_account_number(token)
+            if not acct:
+                invalid += 1
+                continue
+            if acct in existing:
+                duplicates += 1
+                continue
+            add_bank_account(conn, bank_code, acct)
+            existing.add(acct)
+            added += 1
     finally:
         conn.close()
-    if not acct:
-        return RedirectResponse(
-            f"/settings?error={quote('شماره حساب معتبر وارد کنید')}", status_code=303)
+    msg = f"{added} حساب ثبت شد"
+    if duplicates:
+        msg += f" — {duplicates} تکراری رد شد"
+    if invalid:
+        msg += f" — {invalid} نامعتبر رد شد"
     return RedirectResponse(
-        f"/settings?msg={quote('شماره حساب ثبت شد')}", status_code=303)
+        f"/settings?msg={quote(msg)}", status_code=303)
 
 
 @app.post("/settings/accounts/delete")

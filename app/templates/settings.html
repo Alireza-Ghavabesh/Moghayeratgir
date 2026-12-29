@@ -71,11 +71,14 @@
         <p class="muted-dash">حسابی برای این بانک ثبت نشده است.</p>
         {% endif %}
 
-        <form method="post" action="/settings/accounts" class="settings-add-form">
+        <form method="post" action="/settings/accounts" class="settings-add-form settings-bulk-form">
             <input type="hidden" name="bank_code" value="{{ b.code }}">
-            <input type="text" name="account_number" required dir="ltr"
-                   placeholder="{{ 'مثال: 1905-850-7465182-2' if b.code == 'enbank' else 'شماره حساب (ارقام)' }}">
-            <button type="submit" class="btn btn-primary btn-small">افزودن حساب</button>
+            <label class="settings-bulk-label" for="accounts-{{ b.code }}">
+                شماره‌حساب‌ها را هر کدام در یک خط وارد کنید، بعد ذخیره کنید:
+            </label>
+            <textarea id="accounts-{{ b.code }}" name="account_numbers" rows="5" dir="ltr" required
+                      placeholder="{{ '1905-850-7465182-1&#10;1905-850-7465182-2' if b.code == 'enbank' else 'هر شماره حساب در یک خط' }}"></textarea>
+            <button type="submit" class="btn btn-primary btn-small">ذخیره حساب‌ها</button>
         </form>
     </section>
     {% endfor %}
