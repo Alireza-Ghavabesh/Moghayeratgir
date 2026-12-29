@@ -549,6 +549,7 @@ def match_payments(excel_rows: list[dict], pdf_input,
             "pdf_count": entry["pdf_count"],
             "excel_count": entry["excel_count"],
             "payment_orders": entry["payment_orders"],
+            "request_lists": entry["request_lists"],
         })
 
     for key in sorted(set(pdf_groups) | set(excel_groups)):
@@ -839,10 +840,16 @@ def build_match_xlsx(match: MatchResult, output_path: str,
                  amount_cols={5, 6}, widths=[8, 14, 12, 34, 30, 20, 20, 16, 20, 28])
     _color_sheet(ws5t, PatternFill("solid", fgColor="2563EB"), len(cat_headers))
 
+    fee_rows = _cat_rows(match.fees)
+    if match.fees:
+        fee_rows.append(["جمع کارمزدها", "", "", "", "",
+                         sum(e["debit"] for e in match.fees),
+                         sum(e["credit"] for e in match.fees), "", "", ""])
+
     ws6f = wb.create_sheet("دسته۵-کارمزد")
     _write_sheet(ws6f, "دسته‌ی ۵: کارمزدها (بانک اقتصاد نوین)",
                  "ردیف‌هایی که در شرح آن‌ها «کارمزد» آمده است؛ در تطبیق پرداخت‌ها وارد نمی‌شوند.",
-                 cat_headers, _cat_rows(match.fees),
+                 cat_headers, fee_rows,
                  amount_cols={5, 6}, widths=[8, 14, 12, 34, 30, 20, 20, 16, 20, 28])
     _color_sheet(ws6f, PatternFill("solid", fgColor="9333EA"), len(cat_headers))
 

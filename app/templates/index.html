@@ -290,6 +290,7 @@
                         <thead>
                             <tr>
                                 <th>#</th><th>شبا / حساب طرف مقابل</th><th>نام طرف مقابل</th>
+                                <th>شماره دستور پرداخت</th><th>شماره درخواست پرداخت</th>
                                 <th>مبلغ PDF (بدهکار)</th><th>مبلغ اکسل</th><th>اختلاف</th>
                                 <th>وضعیت</th>
                             </tr>
@@ -774,11 +775,14 @@
             });
 
             // دسته‌های ۴ و ۵ (فقط اقتصاد نوین): انتقالی و کارمزد
-            const fillCat = (block, body, caption, items, cls, name) => {
+            const fillCat = (block, body, caption, items, cls, name, showTotal) => {
                 body.innerHTML = '';
                 block.hidden = !items.length;
+                const totalDebit = items.reduce((a, b) => a + (b.debit || 0), 0);
+                const totalCredit = items.reduce((a, b) => a + (b.credit || 0), 0);
                 caption.textContent = items.length
                     ? name + ' — ' + fmtNum(items.length) + ' ردیف'
+                      + (showTotal ? ' — جمع: ' + fmtAmt(totalDebit + totalCredit) : '')
                     : '';
                 items.forEach((b, i) => {
                     const tr = document.createElement('tr');
@@ -794,17 +798,30 @@
                     tr.appendChild(cell(b.branch));
                     body.appendChild(tr);
                 });
+                if (showTotal && items.length) {
+                    const tr = document.createElement('tr');
+                    tr.className = cls + ' cat-total-row';
+                    const labelTd = cell('جمع کارمزدها');
+                    labelTd.colSpan = 5;
+                    tr.appendChild(labelTd);
+                    tr.appendChild(cell(fmtAmt(totalDebit), 'num'));
+                    tr.appendChild(cell(fmtAmt(totalCredit), 'num'));
+                    const tailTd = cell('');
+                    tailTd.colSpan = 2;
+                    tr.appendChild(tailTd);
+                    body.appendChild(tr);
+                }
             };
             fillCat(transferBlock, transferBody, transferCaption,
-                    data.transfer_items || [], 'row-transfer', 'انتقال وجه');
+                    data.transfer_items || [], 'row-transfer', 'انتقال وجه', false);
             fillCat(feeBlock, feeBody, feeCaption,
-                    data.fee_items || [], 'row-fee', 'کارمزد');
+                    data.fee_items || [], 'row-fee', 'کارمزد', true);
 
             // مقایسه‌ی گروه‌ها: PDF در برابر اکسل
             comparisonBody.innerHTML = '';
             const cmp = data.comparison || [];
             if (!cmp.length) {
-                emptyRow(comparisonBody, 7, 'موردی برای مقایسه پیدا نشد');
+                emptyRow(comparisonBody, 9, 'موردی برای مقایسه پیدا نشد');
             }
             const cmpCls = {
                 matched: ['row-matched', 'badge-green'],
@@ -818,6 +835,8 @@
                 tr.appendChild(cell(fmtNum(i + 1), 'num'));
                 tr.appendChild(cell(shbaNode(g.shba), 'shba-cell'));
                 tr.appendChild(cell(g.counterparty_name));
+                tr.appendChild(cell(g.payment_orders));
+                tr.appendChild(cell(g.request_lists));
                 tr.appendChild(cell(fmtAmt(g.pdf_amount), 'num'));
                 tr.appendChild(cell(fmtAmt(g.excel_amount), 'num'));
                 const diffCell = cell(g.difference > 0 ? fmtAmt(g.difference) : '—', 'num');

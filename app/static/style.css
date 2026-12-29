@@ -1131,6 +1131,7 @@ main.container, .container { animation: fade 0.4s ease-out both; }
 .result-table tbody tr.row-found-extra td:first-child { border-right: 4px solid #0ea5e9; }
 .result-table tbody tr.row-transfer td:first-child { border-right: 4px solid #2563eb; }
 .result-table tbody tr.row-fee td:first-child { border-right: 4px solid #9333ea; }
+.result-table tbody tr.cat-total-row td { font-weight: 800; border-top: 2px solid #9333ea; background: rgba(243, 232, 255, 0.65); }
 .result-table tbody tr.row-empty { background: transparent; }
 .result-table tbody tr.row-empty td {
     text-align: center;
