@@ -287,10 +287,6 @@ def unify_pdf_rows(bank_code: str, bank_name: str, filename: str, result) -> lis
                 shba_key = shba_from_text(desc)
             shba_raw = iban or desc
             beneficiary = desc
-        elif bank_code == "refah":
-            shba_key = shba_from_text(desc)
-            shba_raw = desc
-            beneficiary = desc
         else:
             beneficiary = _text_from_cell(raw.get("beneficiary")) or desc
             shba_raw = beneficiary

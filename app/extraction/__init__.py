@@ -11,11 +11,10 @@ from app.extraction.base import BankAdapter, BankResult
 from app.extraction.melli import MelliAdapter
 from app.extraction.enbank import EnbankAdapter
 from app.extraction.saderat import SaderatAdapter
-from app.extraction.refah import RefahAdapter
 
 BANKS: dict[str, BankAdapter] = {}
 
-for _adapter in (MelliAdapter(), EnbankAdapter(), SaderatAdapter(), RefahAdapter()):
+for _adapter in (MelliAdapter(), EnbankAdapter(), SaderatAdapter()):
     BANKS[_adapter.code] = _adapter
 
 SUPPORTED_BANKS = list(BANKS.values())

@@ -195,8 +195,10 @@
                             </svg>
                         </span>
                         <select id="match-bank-code" name="bank_code" aria-label="بانک صورت‌حساب">
-                            <option value="melli">بانک ملت</option>
-                            <option value="saderat">بانک صادرات</option>
+                            <option value="auto" selected>تشخیص خودکار بانک</option>
+                            {% for b in banks %}
+                            <option value="{{ b.code }}">{{ b.name_fa }}</option>
+                            {% endfor %}
                         </select>
                         <span class="bank-pill-tag">پشتیبانی‌شده</span>
                     </span>

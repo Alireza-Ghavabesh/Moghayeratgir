@@ -92,9 +92,10 @@ def _error_redirect(path: str, message: str, param: str = "error", anchor: str =
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request, error: str | None = None,
                 match_error: str | None = None):
-    conn = get_connection()
-    banks = list_banks(conn)
-    conn.close()
+    # فهرست بانک‌های پشتیبانی‌شده از رجیستری آداپتورها می‌آید (نه از جدول DB)
+    # تا بانک تازه‌اضافه‌شده بی‌درنگ در دراپ‌داون بیاید و بانک حذف‌شده نماند؛
+    # جدول banks در DB فقط برای سوابق تاریخی نگهداری می‌شود (seed فقط درج است).
+    banks = [{"code": a.code, "name_fa": a.name_fa} for a in BANKS.values()]
     return templates.TemplateResponse(request, "index.html",
                                       {"banks": banks, "error": error,
                                        "match_error": match_error})
