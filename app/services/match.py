@@ -277,9 +277,15 @@ def unify_pdf_rows(bank_code: str, bank_name: str, filename: str, result) -> lis
             shba_raw = iban or desc
             beneficiary = desc if _HAS_FA_RE.search(desc) else (txn_type or desc)
         elif bank_code == "enbank":
-            # شبا در متن شرح تراکنش است
-            shba_key = shba_from_text(desc)
-            shba_raw = desc
+            # شبا‌ی گیرنده در شرح ردیف برداشتِ دستورپرداخت است و آداپتور آن
+            # را در فیلد iban گذاشته (فقط وقتی شرح هر دو کلمه‌ی «برداشت» و
+            # «دستورپرداخت» را دارد)؛ ردیف‌های دیگر شبا نمی‌گیرند.
+            iban = _text_from_cell(raw.get("iban"))
+            shba_key = normalize_shba(iban)
+            if not shba_key and "iban" not in raw:
+                # سازگاری با ردیف‌های دستی/قدیمی بدون فیلد iban
+                shba_key = shba_from_text(desc)
+            shba_raw = iban or desc
             beneficiary = desc
         elif bank_code == "refah":
             shba_key = shba_from_text(desc)

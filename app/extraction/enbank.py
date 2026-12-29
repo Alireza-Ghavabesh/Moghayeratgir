@@ -34,7 +34,50 @@ COLUMN_LABELS_FA = {
     "cheque": "شماره برگه/شماره چک",
     "payment_ref": "شناسه واریز یا پرداخت",
     "description": "شرح",
+    "iban": "شبا / ارجاع",
 }
+
+
+def _compact_fa(text: str) -> str:
+    """متن فارسی فشرده برای جست‌وجوی کلمات کلیدی (حذف فاصله/نیم‌فاصله، یکسان‌سازی ي/ك)."""
+    s = (text or "").replace("ي", "ی").replace("ك", "ک")
+    return re.sub(r"[\s‌‍‎‏]+", "", s)
+
+
+def _is_header_text(text: str) -> bool:
+    """ردیف سرستون جدول است یا نوار شرح؟ (سرستون هر سه کلمه را دارد)"""
+    c = _compact_fa(text)
+    return "ردیف" in c and "تاریخ" in c and "مانده" in c
+
+
+def _is_payment_withdrawal(text: str) -> bool:
+    """برداشتِ دستورپرداخت؟
+
+    فقط ردیف‌هایی که شرحشان هر دو کلمه‌ی «برداشت» و «دستورپرداخت» را دارد
+    (مثل «مدیریت دستورپرداخت - برداشت با سند جمعی - صدور پایا ... گیرنده
+    ... شبای ...») برداشت از حساب برای پرداخت به گیرنده‌اند و باید با
+    دفتر پرداخت چک شوند؛ بقیه (کارمزد، تسویه اسناد، انتقال داخلی و...)
+    شبای گیرنده ندارند.
+    """
+    c = _compact_fa(text)
+    return "برداشت" in c and "دستورپرداخت" in c
+
+
+def _extract_payment_iban(text: str) -> str | None:
+    """شبا‌ی گیرنده از شرح ردیف برداشتِ دستورپرداخت.
+
+    شبا در شرح یا به صورت `IR<۲۴ رقم>` می‌آید یا در انتهای متن به صورت
+    `<۲۴ رقم>-IR` (بسته به جهت استخراج PDF). خروجی: `IR` + ۲۴ رقم.
+    """
+    if not text or not _is_payment_withdrawal(text):
+        return None
+    txt = normalize_digits(text).upper()
+    m = re.search(r"IR[\s\-]*(\d{24})(?!\d)", txt)
+    if not m:
+        m = re.search(r"(?<!\d)(\d{24})[\s\-]*IR(?!\d)", txt)
+    if not m:
+        m = re.search(r"(?<!\d)(\d{24})(?!\d)", txt)
+    return ("IR" + m.group(1)) if m else None
 
 
 class EnbankAdapter(BankAdapter):
@@ -46,64 +89,66 @@ class EnbankAdapter(BankAdapter):
 
         with pdfplumber.open(path) as pdf:
             result.pages = len(pdf.pages)
+            # آخرین ردیف شبکه در کل سند نگه داشته می‌شود: نوار شرحِ ردیف آخر
+            # یک صفحه ممکن است بالای صفحه‌ی بعد (در جدول تک‌ستونی) بیاید.
+            last_grid_row = None
+            in_totals = False
             for page in pdf.pages:
-                tables = page.extract_tables()
-                for table in tables:
-                    if len(table) < 3 or len(table[0]) < 10:
-                        continue
-                    in_totals = False
-                    last_grid_row = None
+                for table in page.extract_tables():
                     for raw in table:
-                        if raw is None or len(raw) < 10:
+                        if raw is None:
                             continue
                         cells = [(c or "") for c in raw]
-                        last = cells[-1]
-                        second_last = cells[-2]
+                        if not any((c or "").strip() for c in cells):
+                            continue
+                        text0 = decode_cell(cells[0]) if cells else ""
 
-                        # totals band ------------------------------------------------
-                        if cells[0] and re.search(r"مجموع|مبالغ", decode_cell(cells[0])):
+                        # نوار جمع مبالغ ---------------------------------------
+                        if text0 and re.search(r"مجموع|مبالغ", text0):
                             in_totals = True
                             continue
-                        if in_totals and cells[0]:
-                            last_col = normalize_digits(last).strip()
-                            if re.fullmatch(r"\s*", last_col or " ") and not re.search(r"\d{4}/\d{2}/\d{2}", normalize_digits(second_last)):
-                                txt = decode_cell(cells[0])
-                                label_txt = decode_cell(cells[9]) if len(cells) > 9 else ""
-                                amount = number_from_cell(txt)
-                                if amount is not None:
-                                    if "واریز" in label_txt:
-                                        result.totals.append({"kind": "totals", "deposit": amount})
-                                    elif "برداشت" in label_txt:
-                                        result.totals.append({"kind": "totals", "withdrawal": amount})
-                                    # stay in totals mode: the band spans two rows
-                                    continue
-                            in_totals = False
+                        if in_totals:
+                            label_txt = " ".join(decode_cell(c) for c in cells[1:] if c)
+                            amount = number_from_cell(cells[0])
+                            if amount is not None and ("واریز" in label_txt or "برداشت" in label_txt):
+                                if "واریز" in label_txt:
+                                    result.totals.append({"kind": "totals", "deposit": amount})
+                                else:
+                                    result.totals.append({"kind": "totals", "withdrawal": amount})
+                                continue
+                            # ردیف شبکه‌ی بعدی یعنی نوار جمع تمام شده است
 
-                        # grid row ---------------------------------------------------
-                        if re.fullmatch(r"\s*\d{1,3}\s*", normalize_digits(last)) and re.search(
-                            r"\d{4}/\d{2}/\d{2}", normalize_digits(second_last)
-                        ):
+                        # ردیف شبکه -------------------------------------------
+                        if len(cells) >= 10 and re.fullmatch(
+                            r"\s*\d{1,3}\s*", normalize_digits(cells[-1])
+                        ) and re.search(r"\d{4}/\d{2}/\d{2}", normalize_digits(cells[-2])):
                             in_totals = False
                             current = self._build_grid_row(cells)
                             result.rows.append(current)
                             last_grid_row = current
                             continue
 
-                        # description band --------------------------------------------
-                        if cells[0] and not re.search(
-                            r"\d{4}/\d{2}/\d{2}", decode_cell(cells[0])
+                        # نوار شرح (تک‌سلولی) ----------------------------------
+                        # متن شرح ممکن است تاریخ هم داشته باشد؛ ملاک، تک‌سلولی
+                        # بودن ردیف است، نه نبود تاریخ در متن.
+                        if (
+                            last_grid_row is not None
+                            and not in_totals
+                            and text0
+                            and all(not (c or "").strip() for c in cells[1:])
+                            and not _is_header_text(text0)
                         ):
-                            if last_grid_row is not None and not re.search(
-                                r"\d{4}/\d{2}/\d{2}", normalize_digits(second_last)
-                            ):
-                                last_grid_row["description"] = decode_cell(cells[0])
+                            last_grid_row["description"] = text0
+                            iban = _extract_payment_iban(text0)
+                            if iban:
+                                last_grid_row["iban"] = iban
                             continue
 
         self._require_rows(result.rows, "بانک اقتصاد نوین")
         # presentation order
         visual_order = [
             "row_no", "date", "time", "deposit", "withdrawal", "balance",
-            "branch", "cheque", "payment_ref", "description",
+            "branch", "cheque", "payment_ref", "description", "iban",
         ]
         result.columns = [(k, COLUMN_LABELS_FA[k]) for k in visual_order]
         return result
@@ -125,6 +170,7 @@ class EnbankAdapter(BankAdapter):
             "cheque": self._clean_cheque(cells[3]) if len(cells) > 3 else None,
             "payment_ref": (normalize_digits(decode_cell(cells[2])) or None) if len(cells) > 2 else None,
             "description": "",
+            "iban": None,
         }
         return row
 
@@ -158,5 +204,5 @@ class EnbankAdapter(BankAdapter):
     def display_columns(self):
         from app.extraction.enbank import COLUMN_LABELS_FA
         visual_order = ["row_no", "date", "time", "deposit", "withdrawal", "balance",
-                        "branch", "cheque", "payment_ref", "description"]
+                        "branch", "cheque", "payment_ref", "description", "iban"]
         return [(k, COLUMN_LABELS_FA[k]) for k in visual_order]
