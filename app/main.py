@@ -22,7 +22,7 @@ from urllib.parse import quote
 from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import (
-    HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse,
+    FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse,
 )
 from fastapi.templating import Jinja2Templates
 
@@ -317,6 +317,7 @@ def _create_match_job(saved_pdfs) -> tuple[str, dict]:
                    "account": None, "status": "pending", "error": None}
                   for name, _ in saved_pdfs],
         "result": None,
+        "paths": [str(p) for _, p in saved_pdfs],
     }
     _MATCH_JOBS[job_id] = job
     return job_id, job
@@ -332,7 +333,7 @@ def _run_match_job(job, excel_original, excel_path, saved_pdfs, forced_bank,
     states = job["files"] if job is not None else [{} for _ in saved_pdfs]
     try:
         # ---- مرحله ۱: تشخیص بانک هر PDF (+ چک شماره حساب سربرگ) ----------
-        detected: list[tuple[str, str, str]] = []
+        detected: list[tuple[str, str, str, str]] = []
         failed: list[dict] = []
         for idx, (original, pdf_path) in enumerate(saved_pdfs):
             st = states[idx]
@@ -362,7 +363,7 @@ def _run_match_job(job, excel_original, excel_path, saved_pdfs, forced_bank,
                         f"{BANKS[code].name_fa} در تنظیمات ثبت نشده است")
                 st.update(status="detected", bank_code=code,
                           bank_name=BANKS[code].name_fa, account=account)
-                detected.append((original, pdf_path, code))
+                detected.append((original, pdf_path, code, account or ""))
             except Exception as e:
                 logger.warning("match stage1: detect failed for %s: %s", original, e)
                 st.update(status="failed", error=str(e))
@@ -384,14 +385,15 @@ def _run_match_job(job, excel_original, excel_path, saved_pdfs, forced_bank,
 
         sources: list[dict] = []
         unified_rows: list[dict] = []
-        for original, pdf_path, code in detected:
+        for original, pdf_path, code, account in detected:
             idx = next(i for i, (n, _) in enumerate(saved_pdfs) if n == original)
             st = states[idx]
             st.update(status="processing")
             try:
                 adapter = BANKS[code]
                 pdf_result = adapter.extract(pdf_path)
-                rows = unify_pdf_rows(code, adapter.name_fa, original, pdf_result)
+                rows = unify_pdf_rows(code, adapter.name_fa, original, pdf_result,
+                                      source_account=account or "", file_index=idx)
                 sources.append(pdf_source_summary(
                     original, code, adapter.name_fa, pdf_result, rows))
                 unified_rows.extend(rows)
@@ -409,7 +411,10 @@ def _run_match_job(job, excel_original, excel_path, saved_pdfs, forced_bank,
         # ---- مرحله ۳: ساخت گزارش -------------------------------------------
         _job_set(job, stage="report", message="مرحله ۳: ساخت گزارش…")
         try:
-            match = match_payments(ledger_rows, unified_rows, sources=sources)
+            match = match_payments(ledger_rows, unified_rows, sources=sources,
+                                   company_accounts=[a for accts in
+                                                     (registered_accounts or {}).values()
+                                                     for a in accts])
             pdf_label = "، ".join(
                 f"{s['filename']} ({s['bank_name']})" for s in sources)
             build_match_xlsx(match, str(tmp_xlsx), excel_original, pdf_label)
@@ -641,6 +646,28 @@ async def match_job_status(job_id: str):
         "files": job["files"],
         "result": job["result"] if job["done"] and not job["error"] else None,
     })
+
+
+@app.get("/match/jobs/{job_id}/files/{index}")
+async def match_job_file(job_id: str, index: int):
+    """مشاهده‌ی inline یک فایل PDF ورودیِ اجرای مقایسه (دکمه‌ی «مشاهده PDF» در UI)."""
+    job = _MATCH_JOBS.get(job_id)
+    if job is None:
+        return JSONResponse({"ok": False, "error": "اجرای موردنظر یافت نشد"},
+                            status_code=404)
+    paths = job.get("paths") or []
+    if index < 0 or index >= len(paths):
+        return JSONResponse({"ok": False, "error": "فایل موردنظر یافت نشد"},
+                            status_code=404)
+    path = Path(paths[index]).resolve()
+    uploads_root = Path(config.UPLOADS_DIR).resolve()
+    if uploads_root not in path.parents or not path.is_file():
+        return JSONResponse({"ok": False, "error": "فایل موردنظر یافت نشد"},
+                            status_code=404)
+    files = job.get("files") or []
+    filename = files[index].get("filename") if index < len(files) else path.name
+    return FileResponse(path, media_type="application/pdf", filename=filename,
+                        content_disposition_type="inline")
 
 
 @app.get("/batches/{batch_id}", response_class=HTMLResponse)

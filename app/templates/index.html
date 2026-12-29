@@ -241,61 +241,13 @@
 
             <div class="summary-grid" id="match-summary"></div>
 
-            <div class="results-block" id="both-block" hidden>
-                <h4>دسته‌ی ۱ — بدهکار = بستانکار <small id="both-caption"></small></h4>
-                <div class="table-scroll">
-                    <table class="result-table">
-                        <thead>
-                            <tr>
-                                <th>#</th><th>تاریخ</th><th>زمان</th><th>شرح</th>
-                                <th>واریزکننده / ذینفع</th><th>بدهکار</th><th>بستانکار</th>
-                                <th>شماره سریال</th><th>شعبه</th>
-                            </tr>
-                        </thead>
-                        <tbody id="both-body"></tbody>
-                    </table>
-                </div>
-            </div>
-
-            <div class="results-block" id="transfer-block" hidden>
-                <h4 class="cat-title-transfer">دسته‌ی ۴ — انتقالی <small id="transfer-caption"></small></h4>
-                <div class="table-scroll">
-                    <table class="result-table">
-                        <thead>
-                            <tr>
-                                <th>#</th><th>تاریخ</th><th>زمان</th><th>شرح</th>
-                                <th>واریزکننده / ذینفع</th><th>بدهکار</th><th>بستانکار</th>
-                                <th>شماره سریال</th><th>شعبه</th>
-                            </tr>
-                        </thead>
-                        <tbody id="transfer-body"></tbody>
-                    </table>
-                </div>
-            </div>
-
-            <div class="results-block" id="fee-block" hidden>
-                <h4 class="cat-title-fee">دسته‌ی ۵ — کارمزد <small id="fee-caption"></small></h4>
-                <div class="table-scroll">
-                    <table class="result-table">
-                        <thead>
-                            <tr>
-                                <th>#</th><th>تاریخ</th><th>زمان</th><th>شرح</th>
-                                <th>واریزکننده / ذینفع</th><th>بدهکار</th><th>بستانکار</th>
-                                <th>شماره سریال</th><th>شعبه</th>
-                            </tr>
-                        </thead>
-                        <tbody id="fee-body"></tbody>
-                    </table>
-                </div>
-            </div>
-
             <div class="results-block">
                 <h4>مقایسه‌ی مبلغ PDF با مبلغ اکسل <small>بر اساس شبا (یا نام طرف مقابل) — مبالغ به ریال</small></h4>
                 <div class="table-scroll">
                     <table class="result-table">
                         <thead>
                             <tr>
-                                <th>#</th><th>شبا / حساب طرف مقابل</th><th>نام طرف مقابل</th>
+                                <th>#</th><th>شبا / حساب طرف مقابل</th><th>نام طرف مقابل</th><th>نام بانک مبدا</th><th>حساب بانکی ما</th><th>فایل PDF</th>
                                 <th>شماره دستور پرداخت</th><th>شماره درخواست پرداخت</th>
                                 <th>مبلغ PDF (بدهکار)</th><th>مبلغ اکسل</th><th>اختلاف</th>
                                 <th>وضعیت</th>
@@ -314,13 +266,62 @@
                             <tr>
                                 <th>#</th><th>ردیف اکسل</th><th>شماره دستور پرداخت</th>
                                 <th>شماره درخواست پرداخت</th><th>نام طرف مقابل</th><th>شبا</th>
-                                <th>مبلغ اکسل</th><th>مبلغ PDF (همین شبا)</th><th>وضعیت در PDF</th>
+                                <th>مبلغ اکسل</th><th>مبلغ PDF (همین شبا)</th><th>نام بانک مبدا</th><th>حساب بانکی ما</th><th>فایل PDF</th><th>وضعیت در PDF</th>
                             </tr>
                         </thead>
                         <tbody id="excel-items-body"></tbody>
                     </table>
                 </div>
             </div>
+
+            <div class="results-block" id="both-block" hidden>
+                <h4>دسته‌ی ۱ — بدهکار = بستانکار <small id="both-caption"></small></h4>
+                <div class="table-scroll">
+                    <table class="result-table">
+                        <thead>
+                            <tr>
+                                <th>#</th><th>تاریخ</th><th>زمان</th><th>شرح</th>
+                                <th>واریزکننده / ذینفع</th><th>بدهکار</th><th>بستانکار</th>
+                                <th>شماره سریال</th><th>شعبه</th><th>نام بانک مبدا</th><th>حساب بانکی ما</th><th>نام فایل PDF</th>
+                            </tr>
+                        </thead>
+                        <tbody id="both-body"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="results-block" id="transfer-block" hidden>
+                <h4 class="cat-title-transfer">دسته‌ی ۴ — انتقالی <small id="transfer-caption"></small></h4>
+                <div class="table-scroll">
+                    <table class="result-table">
+                        <thead>
+                            <tr>
+                                <th>#</th><th>تاریخ</th><th>زمان</th><th>شرح</th>
+                                <th>واریزکننده / ذینفع</th><th>بدهکار</th><th>بستانکار</th>
+                                <th>شماره سریال</th><th>شعبه</th><th>نام بانک مبدا</th><th>حساب بانکی ما</th><th>نام فایل PDF</th>
+                            </tr>
+                        </thead>
+                        <tbody id="transfer-body"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="results-block" id="fee-block" hidden>
+                <h4 class="cat-title-fee">دسته‌ی ۵ — کارمزد <small id="fee-caption"></small></h4>
+                <div class="table-scroll">
+                    <table class="result-table">
+                        <thead>
+                            <tr>
+                                <th>#</th><th>تاریخ</th><th>زمان</th><th>شرح</th>
+                                <th>واریزکننده / ذینفع</th><th>بدهکار</th><th>بستانکار</th>
+                                <th>شماره سریال</th><th>شعبه</th><th>نام بانک مبدا</th><th>حساب بانکی ما</th><th>نام فایل PDF</th>
+                            </tr>
+                        </thead>
+                        <tbody id="fee-body"></tbody>
+                    </table>
+                </div>
+            </div>
+
         </div>
     </section>
 
@@ -740,6 +741,37 @@
             return card;
         }
 
+        let currentJobId = null;
+
+        function addPdfButton(td, index, title) {
+            if (!currentJobId || index === null || index === undefined) return;
+            const a = document.createElement('a');
+            a.className = 'pdf-open-btn';
+            a.href = '/match/jobs/' + encodeURIComponent(currentJobId) + '/files/' + index;
+            a.target = '_blank';
+            a.rel = 'noopener';
+            a.textContent = '📄 مشاهده PDF';
+            if (title) a.title = title;
+            td.appendChild(document.createTextNode(' '));
+            td.appendChild(a);
+        }
+
+        function pdfEntryCell(entries) {
+            const td = document.createElement('td');
+            (entries || []).forEach((e, i) => {
+                if (i) td.appendChild(document.createTextNode('، '));
+                const span = document.createElement('span');
+                span.textContent = e.name || '';
+                td.appendChild(span);
+                addPdfButton(td, e.index, e.name);
+            });
+            return td;
+        }
+
+        function singlePdfCell(name, index) {
+            return pdfEntryCell(name ? [{ name: name, index: index }] : []);
+        }
+
         function renderResults(data) {
             const s = data.summary || {};
 
@@ -750,12 +782,12 @@
                 '  |  ردیف‌های PDF: ' + fmtNum(s.pdf_rows);
 
             summaryBox.innerHTML = '';
+            summaryBox.appendChild(summaryCard('sum-unpaid', 'پرداخت انجام نشده — مازاد اکسل', s.unpaid, fmtAmt(s.unpaid_amount)));
             summaryBox.appendChild(summaryCard('sum-matched', 'مطابق — اکسل و PDF برابر', s.matched, fmtAmt(s.matched_amount)));
             summaryBox.appendChild(summaryCard('sum-unknown', 'برداشت ناشناس — مازاد PDF', s.unknown, fmtAmt(s.unknown_amount)));
-            summaryBox.appendChild(summaryCard('sum-unpaid', 'پرداخت انجام نشده — مازاد اکسل', s.unpaid, fmtAmt(s.unpaid_amount)));
             summaryBox.appendChild(summaryCard('sum-both', 'دسته ۱ — بدهکار = بستانکار', s.both, fmtAmt(s.both_amount)));
             if ((s.transfers || 0) > 0) {
-                summaryBox.appendChild(summaryCard('sum-transfer', 'دسته ۴ — انتقالی (انتقال وجه)', s.transfers, fmtAmt(s.transfers_amount)));
+                summaryBox.appendChild(summaryCard('sum-transfer', 'دسته ۴ — انتقالی', s.transfers, fmtAmt(s.transfers_amount)));
             }
             if ((s.fees || 0) > 0) {
                 summaryBox.appendChild(summaryCard('sum-fee', 'دسته ۵ — کارمزد', s.fees, fmtAmt(s.fees_amount)));
@@ -780,10 +812,13 @@
                 tr.appendChild(cell(fmtAmt(b.credit), 'num'));
                 tr.appendChild(cell(b.serial));
                 tr.appendChild(cell(b.branch));
+                tr.appendChild(cell(b.bank_name));
+                tr.appendChild(cell(b.source_account));
+                tr.appendChild(singlePdfCell(b.source_file, b.source_file_index));
                 bothBody.appendChild(tr);
             });
 
-            // دسته‌های ۴ و ۵ (فقط اقتصاد نوین): انتقالی و کارمزد
+            // دسته‌های ۴ و ۵: انتقالی و کارمزد
             const fillCat = (block, body, caption, items, cls, name, showTotal) => {
                 body.innerHTML = '';
                 block.hidden = !items.length;
@@ -805,6 +840,9 @@
                     tr.appendChild(cell(fmtAmt(b.credit), 'num'));
                     tr.appendChild(cell(b.serial));
                     tr.appendChild(cell(b.branch));
+                    tr.appendChild(cell(b.bank_name));
+                    tr.appendChild(cell(b.source_account));
+                    tr.appendChild(singlePdfCell(b.source_file, b.source_file_index));
                     body.appendChild(tr);
                 });
                 if (showTotal && items.length) {
@@ -816,13 +854,13 @@
                     tr.appendChild(cell(fmtAmt(totalDebit), 'num'));
                     tr.appendChild(cell(fmtAmt(totalCredit), 'num'));
                     const tailTd = cell('');
-                    tailTd.colSpan = 2;
+                    tailTd.colSpan = 5;
                     tr.appendChild(tailTd);
                     body.appendChild(tr);
                 }
             };
             fillCat(transferBlock, transferBody, transferCaption,
-                    data.transfer_items || [], 'row-transfer', 'انتقال وجه', false);
+                    data.transfer_items || [], 'row-transfer', 'انتقالی', false);
             fillCat(feeBlock, feeBody, feeCaption,
                     data.fee_items || [], 'row-fee', 'کارمزد', true);
 
@@ -830,7 +868,7 @@
             comparisonBody.innerHTML = '';
             const cmp = data.comparison || [];
             if (!cmp.length) {
-                emptyRow(comparisonBody, 9, 'موردی برای مقایسه پیدا نشد');
+                emptyRow(comparisonBody, 12, 'موردی برای مقایسه پیدا نشد');
             }
             const cmpCls = {
                 matched: ['row-matched', 'badge-green'],
@@ -844,6 +882,9 @@
                 tr.appendChild(cell(fmtNum(i + 1), 'num'));
                 tr.appendChild(cell(shbaNode(g.shba), 'shba-cell'));
                 tr.appendChild(cell(g.counterparty_name));
+                tr.appendChild(cell(g.pdf_banks));
+                tr.appendChild(cell(g.source_accounts));
+                tr.appendChild(pdfEntryCell(g.pdf_file_entries));
                 tr.appendChild(cell(g.payment_orders));
                 tr.appendChild(cell(g.request_lists));
                 tr.appendChild(cell(fmtAmt(g.pdf_amount), 'num'));
@@ -863,7 +904,7 @@
             itemsBody.innerHTML = '';
             const items = data.excel_items || [];
             if (!items.length) {
-                emptyRow(itemsBody, 9, 'قلمی در فایل اکسل پیدا نشد');
+                emptyRow(itemsBody, 12, 'قلمی در فایل اکسل پیدا نشد');
             }
             const itemCls = {
                 'found': ['row-matched', 'badge-green'],
@@ -883,6 +924,9 @@
                 tr.appendChild(cell(shbaNode(it.shba), 'shba-cell'));
                 tr.appendChild(cell(fmtAmt(it.amount), 'num'));
                 tr.appendChild(cell(fmtAmt(it.pdf_amount), 'num'));
+                tr.appendChild(cell(it.pdf_banks));
+                tr.appendChild(cell(it.source_accounts));
+                tr.appendChild(pdfEntryCell(it.pdf_file_entries));
                 const stTd = document.createElement('td');
                 stTd.appendChild(badge(it.status_label || it.status, cls[1]));
                 tr.appendChild(stTd);
@@ -919,6 +963,7 @@
         }
 
         async function pollJob(jobId) {
+            currentJobId = jobId;
             progressBox.hidden = false;
             try {
                 while (true) {

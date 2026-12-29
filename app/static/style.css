@@ -1212,3 +1212,19 @@ main.container, .container { animation: fade 0.4s ease-out both; }
 .progress-detecting { color: #92400e; }
 .progress-detected { color: #166534; font-weight: 700; }
 .progress-failed { color: #b91c1c; }
+
+/* دکمه‌ی مشاهده‌ی PDF در جداول نتیجه‌ی مقایسه */
+.pdf-open-btn {
+    display: inline-block;
+    margin-inline-start: 6px;
+    padding: 1px 9px;
+    border-radius: 999px;
+    background: #2563eb;
+    color: #fff !important;
+    font-size: 11px;
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+    vertical-align: middle;
+}
+.pdf-open-btn:hover { background: #1d4ed8; }
