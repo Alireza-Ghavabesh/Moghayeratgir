@@ -971,6 +971,11 @@
             return out;
         }
 
+        function parseAmtText(txt) {
+            const d = normFilterText(txt).replace(/[^\d]/g, '');
+            return d ? Number(d) : 0;
+        }
+
         function applyBrowserFilters() {
             const filters = collectFilters();
             Object.keys(TABLE_BODIES).forEach(function (table) {
@@ -980,10 +985,14 @@
                 const fields = Object.keys(f);
                 let visible = 0;
                 let hasData = false;
+                let feeDebitSum = 0;
+                let feeCreditSum = 0;
+                let totalRow = null;
                 Array.prototype.forEach.call(tbody.querySelectorAll('tr'), function (tr) {
                     if (tr.classList.contains('filter-empty-row')) return;
                     if (tr.classList.contains('cat-total-row')) {
-                        tr.style.display = fields.length ? 'none' : '';
+                        totalRow = tr;
+                        tr.style.display = '';
                         return;
                     }
                     hasData = true;
@@ -997,8 +1006,22 @@
                         if (normFilterText(txt).indexOf(normFilterText(needle)) === -1) ok = false;
                     });
                     tr.style.display = ok ? '' : 'none';
-                    if (ok) visible++;
+                    if (ok) {
+                        visible++;
+                        if (table === 'fee_items') {
+                            feeDebitSum += parseAmtText(tds[5] ? tds[5].textContent : '');
+                            feeCreditSum += parseAmtText(tds[6] ? tds[6].textContent : '');
+                        }
+                    }
                 });
+                if (table === 'fee_items' && hasData) {
+                    if (totalRow && totalRow.parentNode) {
+                        const tTds = totalRow.children;
+                        if (tTds[1]) tTds[1].textContent = fmtAmt(feeDebitSum);
+                        if (tTds[2]) tTds[2].textContent = fmtAmt(feeCreditSum);
+                    }
+                    feeCaption.textContent = 'کارمزد — ' + fmtNum(visible) + ' ردیف — جمع: ' + fmtAmt(feeDebitSum + feeCreditSum);
+                }
                 const oldEmpty = tbody.querySelector('.filter-empty-row');
                 if (oldEmpty) oldEmpty.remove();
                 if (!visible && hasData) {
