@@ -140,6 +140,8 @@ def _header_key(compact: str) -> str | None:
     if ("نامطرفمقابل" in compact or "نامتامین" in compact or "نامتأمین" in compact
             or "نامذینفع" in compact):
         return "counterparty_name"
+    if compact == "ازبانک" or "بانکمبدا" in compact:
+        return "source_bank"
     # ستون‌های بانک/تاریخ/توضیحات/ردیف/صاحب حساب جزو داده‌های تطبیق نیستند
     if compact.startswith("بانک") or compact in {"ازبانک", "بانک"} or "بانکحساب" in compact:
         return None
@@ -233,6 +235,7 @@ def read_ledger_excel(path: str) -> list[dict]:
                     "payment_order_no": order_no,
                     "amount": amount,
                     "own_account": _text_from_cell(get(row, "own_account")),
+                    "source_bank": _text_from_cell(get(row, "source_bank")),
                     "counterparty_account_raw": raw_account,
                     "shba_key": shba_key,
                     "shba_display": _shba_display(raw_account, shba_key),
@@ -750,21 +753,25 @@ def match_payments(excel_rows: list[dict], pdf_input,
     def _entry_fields(pg, eg, pdf_sub, excel_sub):
         """فیلدهای مشترک گزارش برای زیرمجموعه‌ی مشخصی از ردیف‌های یک گروه."""
         own_accounts = []
+        excel_banks = []
         for r in (excel_sub or (eg["rows"] if eg else [])):
             acc = r.get("own_account") or ""
             if acc and acc not in own_accounts:
                 own_accounts.append(acc)
+            bnk = (r.get("source_bank") or "").strip()
+            if bnk and bnk not in excel_banks:
+                excel_banks.append(bnk)
         return {
             "shba": (pg or eg)["shba_display"] if (pg or eg) else "",
             "counterparty_name": (eg["counterparty_name"] if eg else "")
                                  or (pg["beneficiary"] if pg else ""),
             "own_accounts": "، ".join(own_accounts),
-            "pdf_banks": ("، ".join(pg["banks"]) if pg else ""),
+            "pdf_banks": ("، ".join(excel_banks) or ("، ".join(pg["banks"]) if pg else "")),
             "pdf_files": ("، ".join(pg["files"]) if pg else ""),
             "pdf_details": "\n".join(_pdf_detail(r) for r in pdf_sub),
             "payment_orders": _dedup_join(r["payment_order_no"] for r in excel_sub),
             "request_lists": _dedup_join(r["request_list"] for r in excel_sub),
-            "source_accounts": "، ".join(pg["accounts"]) if pg else "",
+            "source_accounts": "، ".join(own_accounts) or ("، ".join(pg["accounts"]) if pg else ""),
             "pdf_file_entries": [dict(f) for f in pg["file_entries"]] if pg else [],
             "pdf_count": len(pdf_sub),
             "excel_count": len(excel_sub),
@@ -895,8 +902,10 @@ def match_payments(excel_rows: list[dict], pdf_input,
             "amount": row["amount"],
             "pdf_amount": group_pdf,
             "excel_group_amount": group_excel,
-            "pdf_banks": ("، ".join(pdf_groups[key]["banks"]) if key in pdf_groups else ""),
-            "source_accounts": ("، ".join(pdf_groups[key]["accounts"]) if key in pdf_groups else ""),
+            "pdf_banks": ((row.get("source_bank") or "").strip()
+                          or ("، ".join(pdf_groups[key]["banks"]) if key in pdf_groups else "")),
+            "source_accounts": (row.get("own_account") or ""
+                                or ("، ".join(pdf_groups[key]["accounts"]) if key in pdf_groups else "")),
             "pdf_files": ("، ".join(pdf_groups[key]["files"]) if key in pdf_groups else ""),
             "pdf_file_entries": ([dict(f) for f in pdf_groups[key]["file_entries"]]
                                  if key in pdf_groups else []),

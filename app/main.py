@@ -102,16 +102,19 @@ async def index(request: Request, error: str | None = None,
     # فهرست بانک‌های پشتیبانی‌شده از رجیستری آداپتورها می‌آید (نه از جدول DB)
     # تا بانک تازه‌اضافه‌شده بی‌درنگ در دراپ‌داون بیاید و بانک حذف‌شده نماند؛
     # جدول banks در DB فقط برای سوابق تاریخی نگهداری می‌شود (seed فقط درج است).
+    table_view = {}
     conn = get_connection()
     try:
         ensure_schema(conn)
         filter_mode = get_setting(conn, "filter_mode", "browser") or "browser"
+        table_view = _load_table_view(conn)
     finally:
         conn.close()
     banks = [{"code": a.code, "name_fa": a.name_fa} for a in BANKS.values()]
     return templates.TemplateResponse(request, "index.html",
                                       {"banks": banks, "error": error,
-                                       "match_error": match_error, "filter_mode": filter_mode})
+                                       "match_error": match_error, "filter_mode": filter_mode,
+                                       "table_view": table_view})
 
 
 @app.get("/settings", response_class=HTMLResponse)
@@ -203,6 +206,78 @@ async def settings_delete_account(bank_code: str = Form(...),
         conn.close()
     return RedirectResponse(
         f"/settings?msg={quote('شماره حساب حذف شد')}", status_code=303)
+
+
+_TABLE_VIEW_TABLES = ("comparison", "excel_items", "both_items",
+                      "transfer_items", "fee_items")
+
+
+def _load_table_view(conn) -> dict:
+    """نمای ذخیره‌شدهٔ جدول‌های نتیجه (مرتب‌سازی و فیلتر ستون‌ها) از دیتابیس."""
+    try:
+        data = json.loads(get_setting(conn, "table_view", "") or "")
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _clean_table_view_patch(patch: dict) -> dict:
+    """صحت‌سنجی ورودی نمای جدول: نام جدول/فیلد، جهت مرتب‌سازی و طول مقادیر."""
+    out: dict = {}
+    sorts = patch.get("sorts") if isinstance(patch, dict) else None
+    if isinstance(sorts, dict):
+        clean_sorts = {}
+        for table, val in sorts.items():
+            if table in _TABLE_VIEW_TABLES and isinstance(val, dict):
+                field = str(val.get("field") or "")[:60]
+                if field and re.fullmatch(r"[A-Za-z0-9_]+", field):
+                    clean_sorts[table] = {
+                        "field": field,
+                        "dir": -1 if val.get("dir") in (-1, "-1") else 1,
+                    }
+        out["sorts"] = clean_sorts
+    filters = patch.get("filters") if isinstance(patch, dict) else None
+    if isinstance(filters, dict):
+        clean_filters = {}
+        for table, val in filters.items():
+            if table in _TABLE_VIEW_TABLES and isinstance(val, dict):
+                per = {}
+                for field, value in val.items():
+                    field = str(field)[:60]
+                    value = str(value or "")[:200]
+                    if re.fullmatch(r"[A-Za-z0-9_]+", field) and value.strip():
+                        per[field] = value
+                if per:
+                    clean_filters[table] = per
+        out["filters"] = clean_filters
+    return out
+
+
+@app.post("/settings/table-view")
+async def settings_table_view(request: Request):
+    """ذخیرهٔ نمای جدول‌های نتیجه (مرتب‌سازی ستون‌ها و فیلترها) در دیتابیس.
+
+    بدنه: ``{"sorts": {"comparison": {"field": "pdf_amount", "dir": -1}},
+    "filters": {"comparison": {"status_label": "..."}}}`` — هر بخش اگر
+    فرستاده شود جایگزین قبلی می‌شود. صفحهٔ اصلی آن را هنگام بارگذاری به
+    جدول‌های تازه می‌آورد.
+    """
+    try:
+        patch = await request.json()
+    except Exception:
+        patch = {}
+    if not isinstance(patch, dict):
+        patch = {}
+    clean = _clean_table_view_patch(patch)
+    conn = get_connection()
+    try:
+        ensure_schema(conn)
+        current = _load_table_view(conn)
+        current.update(clean)
+        set_setting(conn, "table_view", json.dumps(current, ensure_ascii=False))
+    finally:
+        conn.close()
+    return JSONResponse({"ok": True})
 
 
 @app.get("/documentation", response_class=HTMLResponse)

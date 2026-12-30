@@ -758,6 +758,7 @@
         }
 
         const FILTER_MODE = {{ filter_mode | default('browser') | tojson }};
+        const TABLE_VIEW = {{ table_view | default({}) | tojson }};
         let currentJobId = null;
 
         function addPdfButton(td, index, title) {
@@ -798,6 +799,128 @@
             transfer_items: transferBody,
             fee_items: feeBody,
         };
+
+        const TABLE_SORTS = (TABLE_VIEW && TABLE_VIEW.sorts) || {};
+        const NUMERIC_SORT_FIELDS = {
+            pdf_amount: 1, excel_amount: 1, difference: 1, amount: 1,
+            debit: 1, credit: 1, excel_row: 1, payment_order_no: 1, serial: 1,
+        };
+        let lastTableData = null;
+        let saveViewTimer = null;
+
+        function saveTableView(patch) {
+            fetch('/settings/table-view', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(patch),
+            }).catch(function () { /* ذخیره‌سازی نمای جدول نادیده گرفته می‌شود */ });
+        }
+
+        function scheduleSaveFilters() {
+            clearTimeout(saveViewTimer);
+            saveViewTimer = setTimeout(function () {
+                saveTableView({ filters: collectFilters() });
+            }, 400);
+        }
+
+        function normSortText(v) {
+            return String(v === null || v === undefined ? '' : v)
+                .replace(/ي/g, 'ی').replace(/ك/g, 'ک')
+                .replace(/[۰-۹]/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'.indexOf(d); })
+                .replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); })
+                .replace(/[\s,،]/g, '')
+                .toLowerCase();
+        }
+
+        function sortedRows(table, rows) {
+            const s = TABLE_SORTS[table];
+            if (!s || !s.field || !rows || !rows.length) return rows || [];
+            const field = s.field;
+            const dir = s.dir === -1 ? -1 : 1;
+            const numeric = !!NUMERIC_SORT_FIELDS[field];
+            return rows.slice().sort(function (a, b) {
+                if (numeric) {
+                    return ((Number(a[field]) || 0) - (Number(b[field]) || 0)) * dir;
+                }
+                const ta = normSortText(a[field]);
+                const tb = normSortText(b[field]);
+                if (ta < tb) return -dir;
+                if (tb < ta) return dir;
+                return 0;
+            });
+        }
+
+        function refreshSortIndicators() {
+            document.querySelectorAll('.result-table > thead > tr:first-child > th').forEach(function (th) {
+                const tbl = th.closest('table');
+                if (!tbl) return;
+                const inp0 = tbl.querySelector('.col-filter');
+                if (!inp0) return;
+                const s = TABLE_SORTS[inp0.dataset.table];
+                let ind = th.querySelector('.sort-ind');
+                if (!ind) {
+                    ind = document.createElement('span');
+                    ind.className = 'sort-ind';
+                    th.appendChild(ind);
+                }
+                const fieldInp = th.cellIndex > 0
+                    ? tbl.querySelectorAll('.col-filter')[th.cellIndex - 1] : null;
+                const active = !!(s && fieldInp && s.field === fieldInp.dataset.field);
+                th.classList.toggle('sorted-asc', active && s.dir !== -1);
+                th.classList.toggle('sorted-desc', active && s.dir === -1);
+                ind.textContent = active ? (s.dir === -1 ? ' ▼' : ' ▲') : '';
+            });
+        }
+
+        function rerenderCurrentTables() {
+            if (!lastTableData) return;
+            renderTables(lastTableData);
+            if (!FILTER_MODE_SERVER) applyBrowserFilters();
+        }
+
+        function bindSortHeaders() {
+            document.querySelectorAll('.result-table > thead > tr:first-child > th').forEach(function (th) {
+                if (th.cellIndex < 1) return;
+                th.classList.add('sortable');
+                th.title = 'مرتب‌سازی ستون';
+                th.addEventListener('click', function () {
+                    const tbl = th.closest('table');
+                    if (!tbl) return;
+                    const inp = tbl.querySelectorAll('.col-filter')[th.cellIndex - 1];
+                    if (!inp) return;
+                    const table = inp.dataset.table;
+                    const field = inp.dataset.field;
+                    const cur = TABLE_SORTS[table];
+                    const dir = (cur && cur.field === field && cur.dir !== -1) ? -1 : 1;
+                    TABLE_SORTS[table] = { field: field, dir: dir };
+                    refreshSortIndicators();
+                    saveTableView({ sorts: TABLE_SORTS });
+                    rerenderCurrentTables();
+                });
+            });
+        }
+
+        function restoreSavedView() {
+            const savedFilters = (TABLE_VIEW && TABLE_VIEW.filters) || {};
+            document.querySelectorAll('.col-filter').forEach(function (inp) {
+                const per = savedFilters[inp.dataset.table];
+                const v = per && per[inp.dataset.field];
+                if (v) inp.value = v;
+            });
+            bindSortHeaders();
+            refreshSortIndicators();
+        }
+
+        function applySavedFilters() {
+            if (!Object.keys(collectFilters()).length) return;
+            if (FILTER_MODE_SERVER) {
+                applyServerFilters();
+            } else {
+                applyBrowserFilters();
+            }
+        }
+
+        restoreSavedView();
 
         function normFilterText(v) {
             return String(v === null || v === undefined ? '' : v)
@@ -874,6 +997,7 @@
         }
 
         function onFilterInput() {
+            scheduleSaveFilters();
             if (FILTER_MODE_SERVER) {
                 clearTimeout(filterTimer);
                 filterTimer = setTimeout(applyServerFilters, 350);
@@ -908,12 +1032,14 @@
             }
 
             renderTables(data);
+            applySavedFilters();
         }
 
         function renderTables(data) {
+            lastTableData = data;
             // دسته‌ی ۱: بدهکار = بستانکار
             bothBody.innerHTML = '';
-            const bothItems = data.both_items || [];
+            const bothItems = sortedRows('both_items', data.both_items || []);
             bothBlock.hidden = bothItems.length === 0;
             bothCaption.textContent = bothItems.length
                 ? 'مبلغ یکسان در هر دو ستون بدهکار و بستانکار — ' + fmtNum(bothItems.length) + ' ردیف'
@@ -978,13 +1104,13 @@
                 }
             };
             fillCat(transferBlock, transferBody, transferCaption,
-                    data.transfer_items || [], 'row-transfer', 'انتقالی', false);
+                    sortedRows('transfer_items', data.transfer_items || []), 'row-transfer', 'انتقالی', false);
             fillCat(feeBlock, feeBody, feeCaption,
-                    data.fee_items || [], 'row-fee', 'کارمزد', true);
+                    sortedRows('fee_items', data.fee_items || []), 'row-fee', 'کارمزد', true);
 
             // مقایسه‌ی گروه‌ها: PDF در برابر اکسل
             comparisonBody.innerHTML = '';
-            const cmp = data.comparison || [];
+            const cmp = sortedRows('comparison', data.comparison || []);
             if (!cmp.length) {
                 emptyRow(comparisonBody, 12, 'موردی برای مقایسه پیدا نشد');
             }
@@ -1020,7 +1146,7 @@
 
             // اقلام دستور پرداخت اکسل و وضعیت پیدا شدن در PDF
             itemsBody.innerHTML = '';
-            const items = data.excel_items || [];
+            const items = sortedRows('excel_items', data.excel_items || []);
             if (!items.length) {
                 emptyRow(itemsBody, 12, 'قلمی در فایل اکسل پیدا نشد');
             }

@@ -1461,3 +1461,19 @@ main.container, .container { animation: fade 0.4s ease-out both; }
     border-color: var(--accent-strong);
     box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.28);
 }
+
+/* sortable result-table headers */
+.result-table thead > tr:first-child > th.sortable {
+    cursor: pointer;
+    user-select: none;
+}
+.result-table thead > tr:first-child > th.sortable:hover { background: rgba(14, 165, 233, 0.18); }
+.result-table thead > tr:first-child > th .sort-ind {
+    color: var(--accent-strong);
+    font-size: 0.68rem;
+    margin-inline-start: 4px;
+}
+.result-table thead > tr:first-child > th.sorted-asc,
+.result-table thead > tr:first-child > th.sorted-desc {
+    box-shadow: inset 0 -3px 0 var(--accent-strong);
+}
