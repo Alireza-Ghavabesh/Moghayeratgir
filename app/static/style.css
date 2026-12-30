@@ -1294,3 +1294,123 @@ main.container, .container { animation: fade 0.4s ease-out both; }
     padding: 12px 16px; color: #1e3a5f; line-height: 2; margin: 12px 0;
 }
 .docs-note.docs-warn { background: #fff7ed; border-color: #fdba74; color: #7c2d12; }
+
+/* settings & docs: glass panels like homepage (match-panel look) ------------ */
+.settings-intro {
+    background:
+        radial-gradient(110% 90% at 100% 0%, rgba(56, 189, 248, 0.14), transparent 55%),
+        var(--glass-bg);
+    -webkit-backdrop-filter: blur(16px) saturate(1.5);
+    backdrop-filter: blur(16px) saturate(1.5);
+    border: 1px solid var(--glass-border-soft);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-md), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+    color: var(--text);
+    font-weight: 600;
+    padding: 18px 24px;
+    margin: 6px 0 26px;
+}
+.settings-bank, .docs-section {
+    position: relative;
+    overflow: hidden;
+    margin: 0 0 26px;
+    padding: 30px 32px 26px;
+    border-radius: 22px;
+    background:
+        radial-gradient(110% 90% at 100% 0%, rgba(56, 189, 248, 0.16), transparent 55%),
+        radial-gradient(90% 80% at 0% 100%, rgba(99, 102, 241, 0.10), transparent 60%),
+        var(--glass-bg);
+    -webkit-backdrop-filter: blur(16px) saturate(1.5);
+    backdrop-filter: blur(16px) saturate(1.5);
+    border: 1px solid var(--glass-border-soft);
+    box-shadow: var(--shadow-lg), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+    color: var(--text);
+}
+.settings-bank::before, .docs-section::before {
+    content: "";
+    position: absolute;
+    top: 0; right: 0; left: 0;
+    height: 4px;
+    background: linear-gradient(90deg, #4f46e5, #0ea5e9 45%, #22d3ee);
+}
+.settings-bank h3, .docs-section h3 { color: var(--navy); font-weight: 800; }
+.settings-bank h3 { font-size: 1.2rem; margin: 0 0 14px; }
+.docs-section > h2 {
+    color: var(--navy);
+    border-bottom: 2px solid rgba(14, 165, 233, 0.35);
+    padding-bottom: 10px;
+}
+.docs-section h3 { margin: 22px 0 8px; }
+.docs-section p, .docs-section li, .docs-bank li { color: var(--text); }
+.settings-bulk-label { color: var(--navy); font-weight: 800; }
+.settings-add-form input[type="text"],
+.settings-bulk-form textarea {
+    background: rgba(255, 255, 255, 0.92);
+    color: var(--ink);
+    font-weight: 600;
+    border: 1.5px solid rgba(14, 165, 233, 0.45);
+    border-radius: 12px;
+    box-shadow: inset 0 1px 3px rgba(15, 29, 58, 0.06);
+}
+.settings-add-form input[type="text"]::placeholder,
+.settings-bulk-form textarea::placeholder { color: #64748b; font-weight: 400; }
+.settings-bank .muted-dash { color: var(--navy); font-weight: 700; }
+.settings-bank table.data th { color: #fff; }
+.settings-bank table.data td { color: var(--text); font-weight: 600; }
+.settings-filter-form label { color: var(--navy); }
+.btn-danger {
+    background: #fff1f2; color: #9f1239;
+    border: 1.5px solid #fda4af; font-weight: 700;
+}
+.btn-danger:hover { background: #ffe4e6; }
+.docs-nav a {
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--glass-border-soft);
+    box-shadow: var(--shadow-md);
+    color: var(--navy);
+}
+.docs-nav a:hover {
+    background: #ffffff; color: var(--accent-dark);
+    border-color: rgba(14, 165, 233, 0.55);
+}
+.docs-bank {
+    background: rgba(255, 255, 255, 0.55);
+    border: 1px solid rgba(30, 41, 71, 0.12);
+    border-radius: 16px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+    padding: 8px 20px 16px;
+    margin: 0 0 16px;
+}
+.docs-bank h3 { color: var(--navy); }
+.docs-code {
+    background: rgba(27, 46, 89, 0.07);
+    border: 1px solid rgba(30, 41, 71, 0.16);
+    color: var(--navy-deep);
+}
+.docs-table th {
+    background: rgba(27, 46, 89, 0.07);
+    color: var(--navy);
+    border: 1px solid rgba(30, 41, 71, 0.12);
+    font-weight: 800;
+}
+.docs-table td {
+    color: var(--text);
+    border: 1px solid rgba(30, 41, 71, 0.10);
+}
+.docs-table tbody tr:nth-child(even) td { background: rgba(255, 255, 255, 0.45); }
+.docs-note {
+    background: rgba(14, 165, 233, 0.12);
+    border: 1.5px solid rgba(14, 165, 233, 0.4);
+    color: var(--navy-deep);
+}
+.docs-note.docs-warn {
+    background: rgba(245, 158, 11, 0.13);
+    border-color: rgba(217, 119, 6, 0.45);
+    color: #92400e;
+}
+@media (max-width: 640px) {
+    .settings-bank, .docs-section { padding: 22px 18px 20px; border-radius: 16px; }
+    .settings-intro { padding: 14px 16px; }
+}
