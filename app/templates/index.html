@@ -235,7 +235,7 @@
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true">
                         <path d="M12 4v11m0 0 4-4m-4 4-4-4M5 19h14" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
                     </svg>
-                    <span>دانلود دوباره‌ی گزارش اکسل</span>
+                    <span>دانلود گزارش اکسل</span>
                 </button>
             </div>
 
@@ -251,6 +251,9 @@
                                 <th>شماره دستور پرداخت</th><th>شماره درخواست پرداخت</th>
                                 <th>مبلغ PDF (بدهکار)</th><th>مبلغ اکسل</th><th>اختلاف</th>
                                 <th>وضعیت</th>
+                            </tr>
+                            <tr class="filter-row">
+                                <th></th><th><input type="text" class="col-filter" data-table="comparison" data-field="shba" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="comparison" data-field="counterparty_name" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="comparison" data-field="pdf_banks" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="comparison" data-field="source_accounts" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="comparison" data-field="pdf_files" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="comparison" data-field="payment_orders" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="comparison" data-field="request_lists" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="comparison" data-field="pdf_amount" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="comparison" data-field="excel_amount" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="comparison" data-field="difference" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="comparison" data-field="status_label" placeholder="فیلتر…" autocomplete="off"></th>
                             </tr>
                         </thead>
                         <tbody id="comparison-body"></tbody>
@@ -268,6 +271,9 @@
                                 <th>شماره درخواست پرداخت</th><th>نام طرف مقابل</th><th>شبا</th>
                                 <th>مبلغ اکسل</th><th>مبلغ PDF (همین شبا)</th><th>نام بانک مبدا</th><th>حساب بانکی ما</th><th>فایل PDF</th><th>وضعیت در PDF</th>
                             </tr>
+                            <tr class="filter-row">
+                                <th></th><th><input type="text" class="col-filter" data-table="excel_items" data-field="excel_row" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="excel_items" data-field="payment_order_no" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="excel_items" data-field="request_list" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="excel_items" data-field="counterparty_name" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="excel_items" data-field="shba" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="excel_items" data-field="amount" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="excel_items" data-field="pdf_amount" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="excel_items" data-field="pdf_banks" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="excel_items" data-field="source_accounts" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="excel_items" data-field="pdf_files" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="excel_items" data-field="status_label" placeholder="فیلتر…" autocomplete="off"></th>
+                            </tr>
                         </thead>
                         <tbody id="excel-items-body"></tbody>
                     </table>
@@ -283,6 +289,9 @@
                                 <th>#</th><th>تاریخ</th><th>زمان</th><th>شرح</th>
                                 <th>واریزکننده / ذینفع</th><th>بدهکار</th><th>بستانکار</th>
                                 <th>شماره سریال</th><th>شعبه</th><th>نام بانک مبدا</th><th>حساب بانکی ما</th><th>نام فایل PDF</th>
+                            </tr>
+                            <tr class="filter-row">
+                                <th></th><th><input type="text" class="col-filter" data-table="both_items" data-field="date" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="both_items" data-field="time" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="both_items" data-field="description" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="both_items" data-field="beneficiary" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="both_items" data-field="debit" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="both_items" data-field="credit" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="both_items" data-field="serial" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="both_items" data-field="branch" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="both_items" data-field="bank_name" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="both_items" data-field="source_account" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="both_items" data-field="source_file" placeholder="فیلتر…" autocomplete="off"></th>
                             </tr>
                         </thead>
                         <tbody id="both-body"></tbody>
@@ -300,6 +309,9 @@
                                 <th>واریزکننده / ذینفع</th><th>بدهکار</th><th>بستانکار</th>
                                 <th>شماره سریال</th><th>شعبه</th><th>نام بانک مبدا</th><th>حساب بانکی ما</th><th>نام فایل PDF</th>
                             </tr>
+                            <tr class="filter-row">
+                                <th></th><th><input type="text" class="col-filter" data-table="transfer_items" data-field="date" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="transfer_items" data-field="time" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="transfer_items" data-field="description" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="transfer_items" data-field="beneficiary" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="transfer_items" data-field="debit" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="transfer_items" data-field="credit" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="transfer_items" data-field="serial" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="transfer_items" data-field="branch" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="transfer_items" data-field="bank_name" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="transfer_items" data-field="source_account" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="transfer_items" data-field="source_file" placeholder="فیلتر…" autocomplete="off"></th>
+                            </tr>
                         </thead>
                         <tbody id="transfer-body"></tbody>
                     </table>
@@ -315,6 +327,9 @@
                                 <th>#</th><th>تاریخ</th><th>زمان</th><th>شرح</th>
                                 <th>واریزکننده / ذینفع</th><th>بدهکار</th><th>بستانکار</th>
                                 <th>شماره سریال</th><th>شعبه</th><th>نام بانک مبدا</th><th>حساب بانکی ما</th><th>نام فایل PDF</th>
+                            </tr>
+                            <tr class="filter-row">
+                                <th></th><th><input type="text" class="col-filter" data-table="fee_items" data-field="date" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="fee_items" data-field="time" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="fee_items" data-field="description" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="fee_items" data-field="beneficiary" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="fee_items" data-field="debit" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="fee_items" data-field="credit" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="fee_items" data-field="serial" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="fee_items" data-field="branch" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="fee_items" data-field="bank_name" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="fee_items" data-field="source_account" placeholder="فیلتر…" autocomplete="off"></th><th><input type="text" class="col-filter" data-table="fee_items" data-field="source_file" placeholder="فیلتر…" autocomplete="off"></th>
                             </tr>
                         </thead>
                         <tbody id="fee-body"></tbody>
@@ -741,6 +756,7 @@
             return card;
         }
 
+        const FILTER_MODE = {{ filter_mode | default('browser') | tojson }};
         let currentJobId = null;
 
         function addPdfButton(td, index, title) {
@@ -772,6 +788,103 @@
             return pdfEntryCell(name ? [{ name: name, index: index }] : []);
         }
 
+        const FILTER_MODE_SERVER = (FILTER_MODE === 'database');
+        let filterTimer = null;
+        const TABLE_BODIES = {
+            comparison: comparisonBody,
+            excel_items: itemsBody,
+            both_items: bothBody,
+            transfer_items: transferBody,
+            fee_items: feeBody,
+        };
+
+        function normFilterText(v) {
+            return String(v === null || v === undefined ? '' : v)
+                .replace(/ي/g, 'ی').replace(/ك/g, 'ک')
+                .replace(/[۰-۹]/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'.indexOf(d); })
+                .replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); })
+                .replace(/[\s,،]/g, '')
+                .toLowerCase();
+        }
+
+        function collectFilters() {
+            const out = {};
+            document.querySelectorAll('.col-filter').forEach(function (inp) {
+                const v = inp.value.trim();
+                if (!v) return;
+                (out[inp.dataset.table] = out[inp.dataset.table] || {})[inp.dataset.field] = v;
+            });
+            return out;
+        }
+
+        function applyBrowserFilters() {
+            const filters = collectFilters();
+            Object.keys(TABLE_BODIES).forEach(function (table) {
+                const tbody = TABLE_BODIES[table];
+                if (!tbody) return;
+                const f = filters[table] || {};
+                const fields = Object.keys(f);
+                let visible = 0;
+                let hasData = false;
+                Array.prototype.forEach.call(tbody.querySelectorAll('tr'), function (tr) {
+                    if (tr.classList.contains('filter-empty-row')) return;
+                    if (tr.classList.contains('cat-total-row')) {
+                        tr.style.display = fields.length ? 'none' : '';
+                        return;
+                    }
+                    hasData = true;
+                    let ok = true;
+                    const tds = tr.children;
+                    document.querySelectorAll('.col-filter[data-table="' + table + '"]').forEach(function (inp) {
+                        const needle = f[inp.dataset.field];
+                        if (!needle) return;
+                        const idx = inp.closest('th').cellIndex;
+                        const txt = tds[idx] ? tds[idx].textContent : '';
+                        if (normFilterText(txt).indexOf(normFilterText(needle)) === -1) ok = false;
+                    });
+                    tr.style.display = ok ? '' : 'none';
+                    if (ok) visible++;
+                });
+                const oldEmpty = tbody.querySelector('.filter-empty-row');
+                if (oldEmpty) oldEmpty.remove();
+                if (!visible && hasData) {
+                    const tr = document.createElement('tr');
+                    tr.className = 'filter-empty-row';
+                    const td = document.createElement('td');
+                    td.colSpan = 12;
+                    td.textContent = 'موردی مطابق فیلتر نیست';
+                    tr.appendChild(td);
+                    tbody.appendChild(tr);
+                }
+            });
+        }
+
+        async function applyServerFilters() {
+            if (!currentJobId) return;
+            try {
+                const r = await fetch('/match/jobs/' + encodeURIComponent(currentJobId) + '/filter', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(collectFilters()),
+                });
+                if (!r.ok) return;
+                renderTables(await r.json());
+            } catch (e) { /* خطای شبکه نادیده گرفته می‌شود */ }
+        }
+
+        function onFilterInput() {
+            if (FILTER_MODE_SERVER) {
+                clearTimeout(filterTimer);
+                filterTimer = setTimeout(applyServerFilters, 350);
+            } else {
+                applyBrowserFilters();
+            }
+        }
+
+        document.querySelectorAll('.col-filter').forEach(function (inp) {
+            inp.addEventListener('input', onFilterInput);
+        });
+
         function renderResults(data) {
             const s = data.summary || {};
 
@@ -793,6 +906,10 @@
                 summaryBox.appendChild(summaryCard('sum-fee', 'دسته ۵ — کارمزد', s.fees, fmtAmt(s.fees_amount)));
             }
 
+            renderTables(data);
+        }
+
+        function renderTables(data) {
             // دسته‌ی ۱: بدهکار = بستانکار
             bothBody.innerHTML = '';
             const bothItems = data.both_items || [];
@@ -1043,11 +1160,10 @@
                     const blob = b64ToBlob(data.report_b64,
                         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
                     lastReport = { blob, filename: data.filename };
-                    downloadBlob(blob, data.filename);
                     renderResults(data);
                     document.querySelectorAll('.match-alert').forEach(el => el.remove());
                     resultsBox.hidden = false;
-                    showOk('گزارش ساخته شد و دانلود آغاز شد: ' + (data.filename || 'گزارش_مقایسه.xlsx'));
+                    showOk('گزارش ساخته شد — برای دریافت فایل اکسل روی دکمه‌ی «دانلود گزارش» بزنید: ' + (data.filename || 'گزارش_مقایسه.xlsx'));
                     resultsBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
                 } else if (res.ok && ct.includes('spreadsheetml')) {
                     // سازگاری با حالت قدیمی (بدون JSON)
@@ -1059,9 +1175,8 @@
                         try { name = decodeURIComponent(m[1]); } catch (_) {}
                     }
                     lastReport = { blob, filename: name };
-                    downloadBlob(blob, name);
                     document.querySelectorAll('.match-alert').forEach(el => el.remove());
-                    showOk('گزارش ساخته شد و دانلود آغاز شد: ' + name);
+                    showOk('گزارش ساخته شد — برای دریافت فایل اکسل روی دکمه‌ی «دانلود گزارش» بزنید: ' + name);
                 } else {
                     // سرور با پیام خطا به صفحه برگشته است
                     window.location.href = (res.url || '/').split('#')[0] + '#match';

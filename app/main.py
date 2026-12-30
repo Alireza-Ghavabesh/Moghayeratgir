@@ -35,6 +35,7 @@ from app.db import (
     list_bank_accounts, add_bank_account, delete_bank_account,
     bank_accounts_by_code, normalize_account_number,
 )
+from app.db import get_setting, set_setting
 from app.extraction import BANKS
 from app.extraction.detect import (
     extract_bank_pdf, detect_bank_code, extract_header_account,
@@ -101,10 +102,16 @@ async def index(request: Request, error: str | None = None,
     # فهرست بانک‌های پشتیبانی‌شده از رجیستری آداپتورها می‌آید (نه از جدول DB)
     # تا بانک تازه‌اضافه‌شده بی‌درنگ در دراپ‌داون بیاید و بانک حذف‌شده نماند؛
     # جدول banks در DB فقط برای سوابق تاریخی نگهداری می‌شود (seed فقط درج است).
+    conn = get_connection()
+    try:
+        ensure_schema(conn)
+        filter_mode = get_setting(conn, "filter_mode", "browser") or "browser"
+    finally:
+        conn.close()
     banks = [{"code": a.code, "name_fa": a.name_fa} for a in BANKS.values()]
     return templates.TemplateResponse(request, "index.html",
                                       {"banks": banks, "error": error,
-                                       "match_error": match_error})
+                                       "match_error": match_error, "filter_mode": filter_mode})
 
 
 @app.get("/settings", response_class=HTMLResponse)
@@ -115,6 +122,7 @@ async def settings_page(request: Request, error: str | None = None,
     try:
         ensure_schema(conn)
         grouped = bank_accounts_by_code(conn)
+        filter_mode = get_setting(conn, "filter_mode", "browser") or "browser"
         created = {(r["bank_code"], r["account_number"]): r["created_at"]
                    for r in list_bank_accounts(conn)}
     finally:
@@ -125,7 +133,24 @@ async def settings_page(request: Request, error: str | None = None,
                            for acct in sorted(grouped.get(a.code, set()))]}
              for a in BANKS.values()]
     return templates.TemplateResponse(request, "settings.html",
-                                      {"banks": banks, "error": error, "msg": msg})
+                                      {"banks": banks, "error": error, "msg": msg, "filter_mode": filter_mode})
+
+
+@app.post("/settings/filter-mode")
+async def settings_set_filter_mode(filter_mode: str = Form(...)):
+    """منبع فیلتر جدول‌های نتیجه: مرورگر یا دیتابیس (سرور)."""
+    if filter_mode not in ("browser", "database"):
+        return _error_redirect("/settings", "گزینه‌ی منبع فیلتر معتبر نیست")
+    conn = get_connection()
+    try:
+        ensure_schema(conn)
+        set_setting(conn, "filter_mode", filter_mode)
+    finally:
+        conn.close()
+    label = "مرورگر" if filter_mode == "browser" else "دیتابیس"
+    return _error_redirect("/settings",
+                           f"منبع فیلتر جدول‌ها روی «{label}» تنظیم شد",
+                           param="msg")
 
 
 @app.post("/settings/accounts")
@@ -646,6 +671,71 @@ async def match_job_status(job_id: str):
         "files": job["files"],
         "result": job["result"] if job["done"] and not job["error"] else None,
     })
+
+
+# ---- فیلتر سمت سرور/دیتابیس جدول‌های نتیجه -----------------------------------
+
+_FILTER_DIGIT_TABLE = str.maketrans(
+    "۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+
+
+def _norm_filter_text(value) -> str:
+    """نرمال‌سازی متن فیلتر: ارقام فارسی/عربی، ي/ك عربی و جداکننده‌ها حذف."""
+    s = str(value if value is not None else "")
+    s = s.replace("ي", "ی").replace("ك", "ک").translate(_FILTER_DIGIT_TABLE)
+    return re.sub(r"[\s,،]", "", s).lower()
+
+
+def _filter_haystack(row: dict, field: str) -> str:
+    if field == "pdf_files":
+        entries = row.get("pdf_file_entries") or []
+        joined = "، ".join(str(e.get("name") or "") for e in entries)
+        return joined or str(row.get("pdf_files") or "")
+    v = row.get(field, "")
+    return "" if v is None else str(v)
+
+
+def _apply_table_filter(rows, filters: dict) -> list:
+    """فیلتر زیررشته‌ای (نرمال‌شده) روی فیلدهای مشخص هر جدول."""
+    if not filters:
+        return list(rows or [])
+    needles = {f: _norm_filter_text(v) for f, v in filters.items()
+               if v is not None and str(v).strip() != ""}
+    if not needles:
+        return list(rows or [])
+    out = []
+    for row in rows or []:
+        if all(n in _norm_filter_text(_filter_haystack(row, f))
+               for f, n in needles.items()):
+            out.append(row)
+    return out
+
+
+@app.post("/match/jobs/{job_id}/filter")
+async def match_job_filter(job_id: str, request: Request):
+    """فیلتر جدول‌های نتیجه روی سرور (حالت «دیتابیس» در تنظیمات).
+
+    بدنه: ``{"comparison": {"field": "needle", ...}, "excel_items": {...}, ...}``
+    خروجی: همان پنج کلید با ردیف‌های منطبق (برای رندر دوباره در صفحه).
+    """
+    job = _MATCH_JOBS.get(job_id)
+    if job is None or not job.get("done") or job.get("error"):
+        return JSONResponse({"ok": False, "error": "اجرای موردنظر یافت نشد"},
+                            status_code=404)
+    try:
+        filters = await request.json()
+    except Exception:
+        filters = {}
+    if not isinstance(filters, dict):
+        filters = {}
+    result = job.get("result") or {}
+    data = {}
+    for key in ("comparison", "excel_items", "both_items",
+                "transfer_items", "fee_items"):
+        per = filters.get(key)
+        data[key] = _apply_table_filter(result.get(key) or [],
+                                        per if isinstance(per, dict) else {})
+    return JSONResponse(data)
 
 
 @app.get("/match/jobs/{job_id}/files/{index}")

@@ -37,6 +37,26 @@
         بانکی هیچ حسابی ثبت نشده باشد، فقط همان تشخیص امتیازی سرستون‌ها اعمال می‌شود.
     </p>
 
+    <section class="settings-bank">
+        <h3>فیلتر جدول‌های نتیجه</h3>
+        <p class="settings-intro">
+            ردیف فیلتر بالای هر جدول در صفحه‌ی مقایسه را می‌توان روی خود مرورگر (روی
+            داده‌های بارگذاری‌شده در صفحه، فوری و بدون رفت‌وآمد به سرور) یا روی دیتابیس
+            انجام داد (فیلتر روی سرور اجرا می‌شود و فقط ردیف‌های منطبق برمی‌گردند):
+        </p>
+        <form method="post" action="/settings/filter-mode" class="settings-filter-form">
+            <label>
+                <input type="radio" name="filter_mode" value="browser"{% if filter_mode != 'database' %} checked{% endif %}>
+                مرورگر (فیلتر فوری روی صفحه)
+            </label>
+            <label>
+                <input type="radio" name="filter_mode" value="database"{% if filter_mode == 'database' %} checked{% endif %}>
+                دیتابیس (فیلتر روی سرور)
+            </label>
+            <button type="submit" class="btn btn-primary btn-small">ذخیره تنظیم فیلتر</button>
+        </form>
+    </section>
+
     {% for b in banks %}
     <section class="settings-bank">
         <h3>{{ b.name_fa }}</h3>

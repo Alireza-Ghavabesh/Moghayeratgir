@@ -1228,3 +1228,36 @@ main.container, .container { animation: fade 0.4s ease-out both; }
     vertical-align: middle;
 }
 .pdf-open-btn:hover { background: #1d4ed8; }
+
+/* ردیف فیلتر بالای جدول‌های نتیجه */
+.filter-row th { padding: 6px 8px; background: #f1f5f9; }
+.col-filter {
+    width: 100%; min-width: 60px; box-sizing: border-box;
+    padding: 5px 7px; font: inherit; font-size: 12px; font-weight: 600;
+    color: #0f172a; background: #fff;
+    border: 1.5px solid #64748b; border-radius: 8px;
+}
+.col-filter:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.25); }
+.col-filter::placeholder { color: #475569; font-weight: 400; }
+.filter-empty-row td { text-align: center; color: #334155; font-weight: 700; padding: 10px; }
+
+/* کنتراست بالاتر در صفحه تنظیمات */
+.settings-intro { color: #1e293b; font-weight: 600; }
+.settings-bank h3 { color: #172554; font-size: 1.15rem; }
+.settings-bulk-label { color: #0f172a; font-weight: 800; }
+.settings-add-form input[type="text"],
+.settings-bulk-form textarea {
+    color: #0f172a; font-weight: 600; border: 1.5px solid #64748b;
+}
+.settings-add-form input[type="text"]::placeholder,
+.settings-bulk-form textarea::placeholder { color: #475569; }
+.settings-bank .muted-dash { color: #475569; font-weight: 600; }
+.settings-bank table.data td { color: #0f172a; font-weight: 600; }
+.settings-bank table.data th { color: #0f172a; }
+.btn-danger { color: #7f1d1d; border-color: #dc2626; font-weight: 700; }
+.settings-filter-form { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; margin: 10px 0 4px; }
+.settings-filter-form label {
+    font-weight: 700; color: #0f172a;
+    display: flex; gap: 6px; align-items: center; cursor: pointer;
+}
+.settings-filter-form input[type="radio"] { width: 17px; height: 17px; accent-color: #1d4ed8; }

@@ -16,12 +16,12 @@
     ۲) «برداشت‌های ناشناس»: مبلغ در PDF هست ولی در اکسل نیست (یا مازاد PDF).
     ۳) «پرداخت‌های انجام نشده»: مبلغ در اکسل هست ولی در PDF نیست (یا مازاد اکسل).
 
-دسته‌های ۴ و ۵ وارد تطبیق پرداخت‌ها نمی‌شوند. اولویت تشخیص «انتقالی»
-(دسته‌ی ۴) با شبای گیرنده است: اگر شبای گیرنده جزو حساب‌های خودمان
-که در تنظیمات ثبت شده‌اند باشد، ردیف انتقالی است (حتی اگر نوع تراکنش
-«حواله» باشد) و برعکس، اگر گیرنده خارجی باشد پرداخت است (حتی اگر نوع
-تراکنش «انتقال» باشد). فقط وقتی شبا نیست (یا حسابی ثبت نشده) به شرح/
-نوع تراکنش رجوع می‌شود. «کارمزد» (دسته‌ی ۵) بر اساس شرح یا نوع تراکنش است.
+دسته‌های ۴ و ۵ وارد تطبیق پرداخت‌ها نمی‌شوند. اولویت‌ها به ترتیب: کارمزد
+(دسته‌ی ۵) همیشه کارمزد است؛ بعد اگر برای شبا/نام گیرنده در اکسل دستور
+پرداخت وجود داشته باشد ردیف «پرداخت انجام‌شده» است و وارد تطبیق می‌شود
+(حتی اگر گیرنده جزو حساب‌های خودمان باشد یا نوع تراکنش «انتقال» باشد)؛
+فقط ردیف‌هایی که در اکسل همتایی ندارند با قواعد شبا/نوع تراکنش دسته‌بندی
+می‌شوند (گیرنده‌ی خودمان → انتقالی؛ گیرنده‌ی خارجی → پرداخت ناشناس).
 """
 
 from __future__ import annotations
@@ -448,6 +448,23 @@ def _row_category(row: dict, own_keys=frozenset()) -> str | None:
     return None
 
 
+def _pdf_excel_key(row: dict) -> str | None:
+    """کلید گروه احتمالی این ردیف PDF در تجمیع اکسل (شبا یا نام طرف مقابل).
+
+    برای «اولویت تطبیق با اکسل»: اگر این کلید در گروه‌های اکسل باشد، ردیف
+    پرداخت انجام‌شده است حتی اگر گیرنده‌اش حساب خودمان یا نوع تراکنشش
+    «انتقال» باشد.
+    """
+    shba_key = row.get("shba_key") or ""
+    if not shba_key:
+        cand = row.get("beneficiary") or row.get("description") or ""
+        shba_key = normalize_shba(cand) or shba_from_text(cand)
+    if shba_key:
+        return "shba:" + shba_key
+    name = (row.get("beneficiary") or "").strip() or (row.get("description") or "").strip()
+    return ("name:" + name) if name else None
+
+
 def match_payments(excel_rows: list[dict], pdf_input,
                    sources: list[dict] | None = None,
                    company_accounts=None) -> MatchResult:
@@ -475,6 +492,24 @@ def match_payments(excel_rows: list[dict], pdf_input,
     # شبای گیرنده‌ی جزو حساب‌های خودمان → انتقالی، وگرنه پرداخت.
     own_keys = _own_account_keys(company_accounts)
 
+    # ---- تجمیع اکسل بر اساس شبا --------------------------------------------
+    excel_groups: dict[str, dict] = {}
+    for row in excel_rows:
+        if row["shba_key"]:
+            key = "shba:" + row["shba_key"]
+        elif row["counterparty_name"]:
+            key = "name:" + row["counterparty_name"]
+        else:
+            key = f"row:{row['excel_row']}"
+        group = excel_groups.setdefault(key, {
+            "key": key, "shba_key": row["shba_key"],
+            "shba_display": row["shba_display"],
+            "counterparty_name": row["counterparty_name"],
+            "amount": 0, "rows": [],
+        })
+        group["amount"] += row["amount"]
+        group["rows"].append(row)
+
     # ---- تجمیع PDF بر اساس شبا (فقط بدهکار/برداشت) --------------------------
     pdf_groups: dict[str, dict] = {}
     for row in pdf_rows:
@@ -483,6 +518,11 @@ def match_payments(excel_rows: list[dict], pdf_input,
         # دسته‌های ۴ و ۵ : انتقالی/کارمزد بر اساس شرح/نوع تراکنش؛
         # این ردیف‌ها وارد تطبیق پرداخت‌ها (گروه‌های بدهکار) نمی‌شوند.
         row_cat = _row_category(row, own_keys)
+        if row_cat == "transfer" and _pdf_excel_key(row) in excel_groups:
+            # در اکسل برای همین شبا/نام دستور پرداخت ثبت شده → پرداخت
+            # انجام‌شده است و وارد تطبیق می‌شود، حتی اگر گیرنده جزو
+            # حساب‌های خودمان باشد یا نوع تراکنش «انتقال» باشد.
+            row_cat = None
         if row_cat is not None:
             if debit or credit:
                 entry = {
@@ -567,24 +607,6 @@ def match_payments(excel_rows: list[dict], pdf_input,
         fentry = {"name": src, "index": fidx}
         if src and fentry not in group["file_entries"]:
             group["file_entries"].append(fentry)
-
-    # ---- تجمیع اکسل بر اساس شبا --------------------------------------------
-    excel_groups: dict[str, dict] = {}
-    for row in excel_rows:
-        if row["shba_key"]:
-            key = "shba:" + row["shba_key"]
-        elif row["counterparty_name"]:
-            key = "name:" + row["counterparty_name"]
-        else:
-            key = f"row:{row['excel_row']}"
-        group = excel_groups.setdefault(key, {
-            "key": key, "shba_key": row["shba_key"],
-            "shba_display": row["shba_display"],
-            "counterparty_name": row["counterparty_name"],
-            "amount": 0, "rows": [],
-        })
-        group["amount"] += row["amount"]
-        group["rows"].append(row)
 
     def _dedup_join(values):
         """اتصال با «، » بدون تکرار (هر شماره فقط یک بار، به ترتیب اولین ظهور)."""
@@ -936,7 +958,7 @@ def build_match_xlsx(match: MatchResult, output_path: str,
 
     ws5t = wb.create_sheet("دسته۴-انتقالی")
     _write_sheet(ws5t, "دسته‌ی ۴: انتقالی‌ها",
-                 "ردیف‌های انتقالی (اولویت با شبای گیرنده است: اگر شبای گیرنده جزو حساب‌های ثبت‌شده‌ی خودمان باشد انتقالی است، حتی اگر نوع تراکنش «حواله» باشد؛ اگر گیرنده خارجی باشد پرداخت است، حتی اگر نوع تراکنش «انتقال» باشد)؛ در تطبیق پرداخت‌ها وارد نمی‌شوند.",
+                 "ردیف‌های انتقالی (اولویت با شبای گیرنده است: اگر شبای گیرنده جزو حساب‌های ثبت‌شده‌ی خودمان باشد انتقالی است، حتی اگر نوع تراکنش «حواله» باشد؛ اگر گیرنده خارجی باشد پرداخت است، حتی اگر نوع تراکنش «انتقال» باشد) مگر اینکه در اکسل برای همان شبا دستور پرداخت باشد که پرداخت انجام‌شده حساب می‌شود؛ در تطبیق پرداخت‌ها وارد نمی‌شوند.",
                  cat_headers, _cat_rows(match.transfers),
                  amount_cols={5, 6}, widths=[8, 14, 12, 34, 30, 20, 20, 16, 20, 20, 18, 28])
     _color_sheet(ws5t, PatternFill("solid", fgColor="2563EB"), len(cat_headers))

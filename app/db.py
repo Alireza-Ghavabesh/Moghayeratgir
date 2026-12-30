@@ -71,6 +71,11 @@ CREATE TABLE IF NOT EXISTS bank_accounts (
     PRIMARY KEY (bank_code, account_number)
 );
 
+CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS batches (
     id TEXT PRIMARY KEY,
     bank_code TEXT NOT NULL,
@@ -305,4 +310,22 @@ def delete_bank_account(conn: sqlite3.Connection, bank_code: str, account_number
         "DELETE FROM bank_accounts WHERE bank_code = ? AND account_number = ?",
         (bank_code, acct),
     )
+    conn.commit()
+
+
+# ---- تنظیمات عمومی برنامه (کلید/مقدار) ------------------------------------------
+
+def get_setting(conn: sqlite3.Connection, key: str, default: str = "") -> str:
+    """خواندن یک تنظیم ذخیره‌شده؛ اگر نبود مقدار پیش‌فرض."""
+    row = conn.execute(
+        "SELECT value FROM app_settings WHERE key = ?", (key,)).fetchone()
+    return row[0] if row else default
+
+
+def set_setting(conn: sqlite3.Connection, key: str, value: str) -> None:
+    """ذخیره/به‌روزرسانی یک تنظیم."""
+    conn.execute(
+        "INSERT INTO app_settings (key, value) VALUES (?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (key, value))
     conn.commit()
