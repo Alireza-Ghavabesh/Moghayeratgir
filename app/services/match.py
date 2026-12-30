@@ -17,11 +17,13 @@
     ۳) «پرداخت‌های انجام نشده»: مبلغ در اکسل هست ولی در PDF نیست (یا مازاد اکسل).
 
 دسته‌های ۴ و ۵ وارد تطبیق پرداخت‌ها نمی‌شوند. اولویت‌ها به ترتیب: کارمزد
-(دسته‌ی ۵) همیشه کارمزد است؛ بعد اگر برای شبا/نام گیرنده در اکسل دستور
-پرداخت وجود داشته باشد ردیف «پرداخت انجام‌شده» است و وارد تطبیق می‌شود
-(حتی اگر گیرنده جزو حساب‌های خودمان باشد یا نوع تراکنش «انتقال» باشد)؛
-فقط ردیف‌هایی که در اکسل همتایی ندارند با قواعد شبا/نوع تراکنش دسته‌بندی
-می‌شوند (گیرنده‌ی خودمان → انتقالی؛ گیرنده‌ی خارجی → پرداخت ناشناس).
+(دسته‌ی ۵) همیشه کارمزد است؛ برای صادرات اگر شماره دستور پرداخت در شرح
+یا شماره سند ردیف پیدا شود پرداخت انجام‌شده است (حتی بدون شبا و با نوع
+«انتقال»)؛ بعد اگر برای شبا/نام گیرنده در اکسل دستور پرداخت وجود داشته
+باشد ردیف «پرداخت انجام‌شده» است و وارد تطبیق می‌شود (حتی اگر گیرنده
+جزو حساب‌های خودمان باشد یا نوع تراکنش «انتقال» باشد)؛ فقط ردیف‌هایی که
+در اکسل همتایی ندارند با قواعد شبا/نوع تراکنش دسته‌بندی می‌شوند
+(گیرنده‌ی خودمان → انتقالی؛ گیرنده‌ی خارجی → پرداخت ناشناس).
 """
 
 from __future__ import annotations
@@ -510,6 +512,57 @@ def match_payments(excel_rows: list[dict], pdf_input,
         group["amount"] += row["amount"]
         group["rows"].append(row)
 
+    # ---- اولویت شماره دستور پرداخت در شرح/سند (فقط صادرات) ---------------------
+    # ردیف صادراتی که شبا ندارد (یا گیرنده‌اش حساب خودمان است و انتقالی
+    # دسته‌بندی می‌شود) ولی در شرح یا شماره سندش شمارهٔ یک دستور پرداختِ
+    # اکسل آمده، پرداخت انجام‌شده است: کلید گروهش به همان دستور وصل
+    # می‌شود تا تطبیق مبلغی عادی آن را با دستور جفت کند.
+    orders_by_no: dict[str, list[dict]] = {}
+    for _r in excel_rows:
+        _ono = re.sub(r"\D", "", normalize_digits(str(_r.get("payment_order_no") or "")))
+        _ono = _ono.lstrip("0")
+        if _ono:
+            orders_by_no.setdefault(_ono, []).append(_r)
+    if orders_by_no:
+        for row in pdf_rows:
+            if (row.get("bank_code") or "") != "saderat":
+                continue
+            if not (row.get("debit") or 0):
+                continue
+            _txn = re.sub(r"[\s\u200c\u200d\u200e\u200f\-]+", "",
+                          (row.get("txn_type") or "").replace("ي", "ی").replace("ك", "ک"))
+            if _txn.startswith("کارمزد"):
+                continue
+            if (row.get("shba_key") or "") and _row_category(row, own_keys) != "transfer":
+                continue
+            _text = normalize_digits(
+                (row.get("description") or "") + " " + (row.get("serial") or ""))
+            _tokens = {t.lstrip("0") for t in re.findall(r"\d+", _text)}
+            _tokens.discard("")
+            _cands = [ono for ono in orders_by_no if ono in _tokens]
+            if not _cands:
+                continue
+            _debit = row.get("debit") or 0
+            _chosen = None
+            for _ono in _cands:
+                _orows = orders_by_no[_ono]
+                if sum(_x["amount"] for _x in _orows) == _debit or \
+                        any(_x["amount"] == _debit for _x in _orows):
+                    _chosen = _ono
+                    break
+            if _chosen is None and len(_cands) == 1:
+                _chosen = _cands[0]
+            if _chosen is None:
+                continue
+            _orow = orders_by_no[_chosen][0]
+            row["_order_forced"] = True
+            if _orow.get("shba_key"):
+                row["shba_key"] = _orow["shba_key"]
+                if not row.get("shba_display"):
+                    row["shba_display"] = "IR" + _orow["shba_key"]
+            elif _orow.get("counterparty_name"):
+                row["beneficiary"] = _orow["counterparty_name"]
+
     # ---- تجمیع PDF بر اساس شبا (فقط بدهکار/برداشت) --------------------------
     pdf_groups: dict[str, dict] = {}
     for row in pdf_rows:
@@ -518,7 +571,9 @@ def match_payments(excel_rows: list[dict], pdf_input,
         # دسته‌های ۴ و ۵ : انتقالی/کارمزد بر اساس شرح/نوع تراکنش؛
         # این ردیف‌ها وارد تطبیق پرداخت‌ها (گروه‌های بدهکار) نمی‌شوند.
         row_cat = _row_category(row, own_keys)
-        if row_cat == "transfer" and _pdf_excel_key(row) in excel_groups:
+        if row_cat != "fee" and row.get("_order_forced"):
+            row_cat = None
+        elif row_cat == "transfer" and _pdf_excel_key(row) in excel_groups:
             # در اکسل برای همین شبا/نام دستور پرداخت ثبت شده → پرداخت
             # انجام‌شده است و وارد تطبیق می‌شود، حتی اگر گیرنده جزو
             # حساب‌های خودمان باشد یا نوع تراکنش «انتقال» باشد.
