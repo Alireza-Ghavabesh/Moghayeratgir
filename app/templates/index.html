@@ -1150,7 +1150,7 @@
                 unpaid: ['row-unpaid', 'badge-red'],
             };
             cmp.forEach((g, i) => {
-                const cls = cmpCls[g.status] || ['', 'badge-amber'];
+                const cls = g.amount_only ? ['row-amount', 'badge-orange'] : (cmpCls[g.status] || ['', 'badge-amber']);
                 const tr = document.createElement('tr');
                 if (cls[0]) tr.className = cls[0];
                 tr.appendChild(cell(fmtNum(i + 1), 'num'));
@@ -1187,7 +1187,7 @@
                 'missing': ['row-unpaid', 'badge-red'],
             };
             items.forEach((it, i) => {
-                const cls = itemCls[it.status] || ['', 'badge-amber'];
+                const cls = it.amount_only ? ['row-amount', 'badge-orange'] : (itemCls[it.status] || ['', 'badge-amber']);
                 const tr = document.createElement('tr');
                 if (cls[0]) tr.className = cls[0];
                 tr.appendChild(cell(fmtNum(i + 1), 'num'));

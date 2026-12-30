@@ -794,7 +794,9 @@ def match_payments(excel_rows: list[dict], pdf_input,
             "difference": entry.get("difference", 0),
             "difference_kind": diff_kind,
             "status": status,
-            "status_label": status_labels[status],
+            "status_label": ("بر اساس مبلغ پیدا شده" if entry.get("amount_only")
+                             else status_labels[status]),
+            "amount_only": bool(entry.get("amount_only")),
             "pdf_count": entry["pdf_count"],
             "excel_count": entry["excel_count"],
             "payment_orders": entry["payment_orders"],
@@ -803,16 +805,13 @@ def match_payments(excel_rows: list[dict], pdf_input,
             "pdf_file_entries": entry.get("pdf_file_entries", []),
         })
 
+    # ---- تطبیق درون‌گروهی: مبلغ دقیق تک‌به‌تک، سپس برابری جمع باقی‌مانده ----
+    group_plans: dict[str, dict] = {}
     for key in sorted(set(pdf_groups) | set(excel_groups)):
         pg = pdf_groups.get(key)
         eg = excel_groups.get(key)
         pdf_rows_all = pg["rows"] if pg else []
         excel_rows_all = eg["rows"] if eg else []
-
-        # ---- تطبیق ردیفی داخل گروه -------------------------------------------
-        # ۱) تطبیق تک‌به‌تک بر اساس مبلغ دقیق (هر ردیف PDF حواله با همان
-        #    ردیف دستور پرداخت)؛ ۲) اگر باقی‌مانده‌ها جمعاً برابر شدند،
-        #    ردیف‌های تجمیعی (مثل ملت که بدهکار هر نفر یک جمع است) هم مطابق‌اند.
         excel_by_amount: dict[int, list[int]] = {}
         for idx, r in enumerate(excel_rows_all):
             excel_by_amount.setdefault(r["amount"], []).append(idx)
@@ -831,8 +830,6 @@ def match_payments(excel_rows: list[dict], pdf_input,
             matched_pdf_idx.update(rest_pdf_idx)
             matched_excel_idx.update(rest_excel_idx)
             rest_pdf_idx, rest_excel_idx = [], []
-            rest_pdf_amt = rest_excel_amt = 0
-
         matched_pdf_rows = [pdf_rows_all[i] for i in sorted(matched_pdf_idx)]
         matched_excel_rows = [excel_rows_all[i] for i in sorted(matched_excel_idx)]
         matched_pdf_amt = sum((r.get("debit") or 0) for r in matched_pdf_rows)
@@ -840,35 +837,119 @@ def match_payments(excel_rows: list[dict], pdf_input,
         matched_amount_by_key[key] = matched_excel_amt
         for r in matched_excel_rows:
             matched_excel_ids.add(id(r))
+        group_plans[key] = {
+            "key": key, "pg": pg, "eg": eg,
+            "matched_pdf_rows": matched_pdf_rows,
+            "matched_excel_rows": matched_excel_rows,
+            "matched_pdf_amt": matched_pdf_amt,
+            "matched_excel_amt": matched_excel_amt,
+            "rest_pdf_rows": [pdf_rows_all[i] for i in rest_pdf_idx],
+            "rest_excel_rows": [excel_rows_all[i] for i in rest_excel_idx],
+        }
 
-        # بخش مطابق گروه
+    # ---- نجات با مبلغ تنها (اقتصاد نوین، وقتی هیچ شناسه‌ای نیست) ----------------
+    # اگر ردیف بدهکار اقتصاد نوین شبا/شماره حساب گیرنده ندارد (شرح ممکن است
+    # «حواله/دستورپرداخت» داشته باشد یا هیچ‌کدام)، با مبلغ به دستور پرداخت
+    # باقی‌مانده وصل می‌شود: مبلغ یکتا = مطابق عادی؛ چند مبلغ مساوی =
+    # جفت‌شدن به‌اجبار با برچسب «بر اساس مبلغ پیدا شده» و رنگ نارنجی.
+    amount_only_excel_ids: set[int] = set()
+    rescue_entries: list[dict] = []
+
+    def _enbank_amount_candidate(prow):
+        """(نامزد مبلغ‌تنها؟، کلمهٔ حواله/دستورپرداخت دارد؟) — None یعنی نه."""
+        if (prow.get("bank_code") or "") != "enbank" or prow.get("_order_forced"):
+            return None
+        _k = _pdf_excel_key(prow, excel_groups, acct_to_key)
+        if _k:
+            if _k.startswith(("shba:", "acct:")) or _k in excel_groups:
+                return None
+            if _k.startswith("name:") and _k[5:] in name_to_key:
+                return None
+        _text = normalize_digits((prow.get("description") or "") + " "
+                                 + (prow.get("beneficiary") or ""))
+        _compact = re.sub(r"[\s\u200c\u200d\u200e\u200f\-]+", "",
+                          _text.replace("ي", "ی").replace("ك", "ک"))
+        return ("حواله" in _compact) or ("دستورپرداخت" in _compact)
+
+    _pdf_by_amt: dict[int, list] = {}
+    _excel_by_amt: dict[int, list] = {}
+    for _plan in group_plans.values():
+        for _prow in _plan["rest_pdf_rows"]:
+            _kw = _enbank_amount_candidate(_prow)
+            if _kw is not None and (_prow.get("debit") or 0):
+                _pdf_by_amt.setdefault(_prow["debit"], []).append((_plan, _prow, _kw))
+        for _erow in _plan["rest_excel_rows"]:
+            _excel_by_amt.setdefault(_erow["amount"], []).append((_plan, _erow))
+    for _amt in sorted(set(_pdf_by_amt) & set(_excel_by_amt)):
+        _plist = sorted(_pdf_by_amt[_amt], key=lambda t: 0 if t[2] else 1)
+        _elist = _excel_by_amt[_amt]
+        _unique = len(_plist) == 1 and len(_elist) == 1
+        _combos: dict[tuple, dict] = {}
+        for (_pplan, _prow, _kw), (_eplan, _erow) in zip(_plist, _elist):
+            _combo = _combos.setdefault((_pplan["key"], _eplan["key"]),
+                                         {"pg": _pplan["pg"], "eg": _eplan["eg"],
+                                          "pdf": [], "excel": []})
+            _combo["pdf"].append(_prow)
+            _combo["excel"].append(_erow)
+        for _combo in _combos.values():
+            _entry = _entry_fields(_combo["pg"], _combo["eg"], _combo["pdf"], _combo["excel"])
+            _entry["shba"] = _entry["shba"] or (_combo["eg"]["shba_display"] if _combo["eg"] else "")
+            _entry.update({"pdf_amount": _amt * len(_combo["pdf"]),
+                           "excel_amount": _amt * len(_combo["excel"]),
+                           "difference": 0,
+                           "source": "برابر" if _unique else "بر اساس مبلغ پیدا شده",
+                           "amount_only": not _unique})
+            rescue_entries.append(_entry)
+            for _erow in _combo["excel"]:
+                matched_excel_ids.add(id(_erow))
+                if not _unique:
+                    amount_only_excel_ids.add(id(_erow))
+            if _combo["eg"]:
+                _ekey = _combo["eg"]["key"]
+                matched_amount_by_key[_ekey] = (matched_amount_by_key.get(_ekey, 0)
+                                                + _amt * len(_combo["excel"]))
+        _rescued_pdf = {id(pair[0][1]) for pair in zip(_plist, _elist)}
+        _rescued_excel = {id(pair[1][1]) for pair in zip(_plist, _elist)}
+        for _plan in group_plans.values():
+            _plan["rest_pdf_rows"] = [r for r in _plan["rest_pdf_rows"]
+                                      if id(r) not in _rescued_pdf]
+            _plan["rest_excel_rows"] = [r for r in _plan["rest_excel_rows"]
+                                        if id(r) not in _rescued_excel]
+
+    # ---- صدور خروجی هر گروه + ورودی‌های نجات با مبلغ -----------------------------
+    for key in sorted(group_plans):
+        _plan = group_plans[key]
+        pg, eg = _plan["pg"], _plan["eg"]
+        matched_pdf_rows = _plan["matched_pdf_rows"]
+        matched_excel_rows = _plan["matched_excel_rows"]
+        rest_pdf_rows = _plan["rest_pdf_rows"]
+        rest_excel_rows = _plan["rest_excel_rows"]
+        rest_pdf_amt = sum((r.get("debit") or 0) for r in rest_pdf_rows)
+        rest_excel_amt = sum(r["amount"] for r in rest_excel_rows)
         if matched_pdf_rows or matched_excel_rows:
             entry = _entry_fields(pg, eg, matched_pdf_rows, matched_excel_rows)
-            entry.update({"pdf_amount": matched_pdf_amt,
-                          "excel_amount": matched_excel_amt,
+            entry.update({"pdf_amount": _plan["matched_pdf_amt"],
+                          "excel_amount": _plan["matched_excel_amt"],
                           "difference": 0, "source": "برابر"})
             result.matched.append(entry)
             _add_comparison(entry, "matched", "برابر")
-
-        # مازاد PDF نسبت به اکسل (برداشت ناشناس)
-        if rest_pdf_idx:
-            sub = [pdf_rows_all[i] for i in rest_pdf_idx]
-            entry = _entry_fields(pg, eg, sub, [])
+        if rest_pdf_rows:
+            entry = _entry_fields(pg, eg, rest_pdf_rows, [])
             entry.update({"pdf_amount": rest_pdf_amt, "excel_amount": 0,
                           "difference": rest_pdf_amt,
                           "source": "فقط در PDF" if not eg else "مازاد PDF نسبت به اکسل"})
             result.unknown_withdrawals.append(entry)
             _add_comparison(entry, "unknown", entry["source"])
-
-        # مازاد اکسل نسبت به PDF (پرداخت انجام نشده)
-        if rest_excel_idx:
-            sub = [excel_rows_all[i] for i in rest_excel_idx]
-            entry = _entry_fields(pg, eg, [], sub)
+        if rest_excel_rows:
+            entry = _entry_fields(pg, eg, [], rest_excel_rows)
             entry.update({"pdf_amount": 0, "excel_amount": rest_excel_amt,
                           "difference": rest_excel_amt,
                           "source": "فقط در اکسل" if not pg else "مازاد اکسل نسبت به PDF"})
             result.unpaid_payments.append(entry)
             _add_comparison(entry, "unpaid", entry["source"])
+    for _entry in rescue_entries:
+        result.matched.append(_entry)
+        _add_comparison(_entry, "matched", _entry["source"])
 
     order = {"unpaid": 0, "matched": 1, "unknown": 2}
     result.comparison = sorted(
@@ -882,7 +963,9 @@ def match_payments(excel_rows: list[dict], pdf_input,
         group_pdf = pdf_groups[key]["amount"] if key in pdf_groups else 0
         group_excel = excel_groups[key]["amount"] if key in excel_groups else row["amount"]
         if id(row) in matched_excel_ids:
-            item_status, item_label = "found", "پیدا شد"
+            item_status = "found"
+            item_label = ("پیدا شد (بر اساس مبلغ)" if id(row) in amount_only_excel_ids
+                          else "پیدا شد")
         elif group_pdf <= 0:
             item_status, item_label = "missing", "پیدا نشد"
         elif matched_amount_by_key.get(key, 0) > 0:
@@ -911,6 +994,7 @@ def match_payments(excel_rows: list[dict], pdf_input,
                                  if key in pdf_groups else []),
             "status": item_status,
             "status_label": item_label,
+            "amount_only": id(row) in amount_only_excel_ids,
         })
     return result
 

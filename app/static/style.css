@@ -1477,3 +1477,8 @@ main.container, .container { animation: fade 0.4s ease-out both; }
 .result-table thead > tr:first-child > th.sorted-desc {
     box-shadow: inset 0 -3px 0 var(--accent-strong);
 }
+
+/* amount-only matches (Enbank rows without any identifier) — orange */
+.result-table tbody tr.row-amount { background: rgba(255, 237, 213, 0.9); }
+.result-table tbody tr.row-amount td:first-child { border-right: 4px solid #f97316; }
+.badge-orange { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
