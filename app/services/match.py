@@ -556,6 +556,13 @@ def match_payments(excel_rows: list[dict], pdf_input,
     for row in excel_rows:
         if row["counterparty_name"]:
             name_to_key.setdefault(row["counterparty_name"], _excel_key(row))
+    # نامی که زیر چند کلید گروه مختلف آمده برای ردیف فقط‌نام مبهم است؛
+    # نگاشت آن به اولین گروه قابل‌اعتماد نیست (مثلاً یک طرف مقابل با دو
+    # دستور پرداخت و دو شبای جدا).
+    name_to_keys: dict[str, set[str]] = {}
+    for row in excel_rows:
+        if row["counterparty_name"]:
+            name_to_keys.setdefault(row["counterparty_name"], set()).add(_excel_key(row))
 
     # ---- اولویت شماره دستور پرداخت در شرح/سند (همه بانک‌ها) -------------------
     # قاعده: اگر مبلغ یک ردیف بدهکار PDF با مبلغ یک دستور پرداخت اکسل
@@ -863,7 +870,7 @@ def match_payments(excel_rows: list[dict], pdf_input,
         if _k:
             if _k.startswith(("shba:", "acct:")) or _k in excel_groups:
                 return None
-            if _k.startswith("name:") and _k[5:] in name_to_key:
+            if _k.startswith("name:") and len(name_to_keys.get(_k[5:], ())) == 1:
                 return None
         _text = normalize_digits((prow.get("description") or "") + " "
                                  + (prow.get("beneficiary") or ""))
@@ -915,6 +922,58 @@ def match_payments(excel_rows: list[dict], pdf_input,
                                       if id(r) not in _rescued_pdf]
             _plan["rest_excel_rows"] = [r for r in _plan["rest_excel_rows"]
                                         if id(r) not in _rescued_excel]
+
+    # ---- نجات با مبلغ تنها، فاز جمع گروهی (یک برداشت = جمع چند ردیف اکسل) -------
+    # اگر برداشت باقی‌ماندهٔ اقتصاد نوین شناسه‌ای ندارد ولی مبلغش با جمع
+    # ردیف‌های باقی‌ماندهٔ یک دستور پرداخت اکسل (برای یک شبا) برابر است،
+    # بر اساس مبلغ وصل می‌شود؛ چون استنتاج از جمع چند ردیف است، همیشه
+    # نارنجی («بر اساس مبلغ پیدا شده») علامت می‌خورد.
+    _units_by_sum: dict[int, list[dict]] = {}
+    for _plan in group_plans.values():
+        _units: dict[tuple, dict] = {}
+        for _erow in _plan["rest_excel_rows"]:
+            _ukey = (_plan["key"], _erow.get("payment_order_no") or "")
+            _unit = _units.setdefault(_ukey, {"plan": _plan, "rows": [], "total": 0})
+            _unit["rows"].append(_erow)
+            _unit["total"] += _erow["amount"]
+        for _unit in _units.values():
+            if len(_unit["rows"]) >= 2 and _unit["total"]:
+                _units_by_sum.setdefault(_unit["total"], []).append(_unit)
+    _grouped_pdf_by_amt: dict[int, list] = {}
+    for _plan in group_plans.values():
+        for _prow in _plan["rest_pdf_rows"]:
+            _kw = _enbank_amount_candidate(_prow)
+            if _kw is not None and (_prow.get("debit") or 0):
+                _grouped_pdf_by_amt.setdefault(_prow["debit"], []).append((_plan, _prow, _kw))
+    _grouped_rescued_pdf: set[int] = set()
+    _grouped_rescued_excel: set[int] = set()
+    for _amt in sorted(set(_grouped_pdf_by_amt) & set(_units_by_sum)):
+        _plist2 = sorted(_grouped_pdf_by_amt[_amt], key=lambda t: 0 if t[2] else 1)
+        _units2 = sorted(_units_by_sum[_amt],
+                         key=lambda u: min(r.get("excel_row") or 0 for r in u["rows"]))
+        for (_pplan, _prow, _kw), _unit in zip(_plist2, _units2):
+            _eplan = _unit["plan"]
+            _entry = _entry_fields(_pplan["pg"], _eplan["eg"], [_prow], _unit["rows"])
+            if _eplan["eg"]:
+                _entry["shba"] = _eplan["eg"]["shba_display"] or _entry["shba"]
+            _entry.update({"pdf_amount": _amt, "excel_amount": _amt,
+                           "difference": 0,
+                           "source": "بر اساس مبلغ پیدا شده",
+                           "amount_only": True})
+            rescue_entries.append(_entry)
+            _grouped_rescued_pdf.add(id(_prow))
+            for _erow in _unit["rows"]:
+                matched_excel_ids.add(id(_erow))
+                amount_only_excel_ids.add(id(_erow))
+                _grouped_rescued_excel.add(id(_erow))
+            _ekey = _eplan["key"]
+            matched_amount_by_key[_ekey] = matched_amount_by_key.get(_ekey, 0) + _amt
+    if _grouped_rescued_pdf or _grouped_rescued_excel:
+        for _plan in group_plans.values():
+            _plan["rest_pdf_rows"] = [r for r in _plan["rest_pdf_rows"]
+                                      if id(r) not in _grouped_rescued_pdf]
+            _plan["rest_excel_rows"] = [r for r in _plan["rest_excel_rows"]
+                                        if id(r) not in _grouped_rescued_excel]
 
     # ---- صدور خروجی هر گروه + ورودی‌های نجات با مبلغ -----------------------------
     for key in sorted(group_plans):
