@@ -519,8 +519,10 @@ def match_payments(excel_rows: list[dict], pdf_input,
     # می‌شود تا تطبیق مبلغی عادی آن را با دستور جفت کند.
     orders_by_no: dict[str, list[dict]] = {}
     for _r in excel_rows:
-        _ono = re.sub(r"\D", "", normalize_digits(str(_r.get("payment_order_no") or "")))
-        _ono = _ono.lstrip("0")
+        _raw_no = normalize_digits(str(_r.get("payment_order_no") or "")).strip()
+        if re.fullmatch(r"\d+\.0+", _raw_no):  # شماره دستورِ عددیِ اکسل: 108013.0
+            _raw_no = _raw_no.split(".")[0]
+        _ono = re.sub(r"\D", "", _raw_no).lstrip("0")
         if _ono:
             orders_by_no.setdefault(_ono, []).append(_r)
     if orders_by_no:
