@@ -5,7 +5,7 @@
     شماره دستور پرداخت | مبلغ | شماره حساب بانکی (خودمان) |
     شماره حساب بانکی طرف مقابل (شبا) | لیست شماره درخواست پرداخت | نام طرف مقابل
 
-مبنای تطبیق «شبا» است: ابتدا در هر شبا، ردیف‌های PDF با ردیف‌های اکسل
+مبنای تطبیق «شبا» است (اگر در اکسل به‌جای شبا فقط شماره حساب داخلی طرف مقابل آمده باشد، جزء حساب شبای ردیف PDF با همان شماره حساب یکی گرفته می‌شود): ابتدا در هر شبا، ردیف‌های PDF با ردیف‌های اکسل
 بر اساس مبلغ دقیق تک‌به‌تک تطبیق داده می‌شوند (هر حواله‌ی بانک با همان
 دستور پرداخت)؛ اگر باقی‌مانده‌ها جمعاً برابر شدند (ردیف‌های تجمیعی بانک
 ملت که بدهکار هر نفر یک جمع است، نه تراکنش تکی)، آن‌ها هم مطابق‌اند.
@@ -450,22 +450,37 @@ def _row_category(row: dict, own_keys=frozenset()) -> str | None:
     return None
 
 
-def _pdf_excel_key(row: dict) -> str | None:
-    """کلید گروه احتمالی این ردیف PDF در تجمیع اکسل (شبا یا نام طرف مقابل).
+def _pdf_excel_key(row: dict, excel_groups=None, acct_to_key=None) -> str | None:
+    """کلید گروه احتمالی این ردیف PDF در تجمیع اکسل (شبا/شماره حساب/نام).
 
     برای «اولویت تطبیق با اکسل»: اگر این کلید در گروه‌های اکسل باشد، ردیف
     پرداخت انجام‌شده است حتی اگر گیرنده‌اش حساب خودمان یا نوع تراکنشش
-    «انتقال» باشد.
+    «انتقال» باشد. جزء حساب شبا (بدون صفرهای اول) با شماره حساب داخلیِ
+    ثبت‌شده در اکسل یکی گرفته می‌شود تا گروه اکسلیِ بدون شبای معتبر هم
+    به ردیف PDF دارای شبا وصل شود.
     """
     shba_key = row.get("shba_key") or ""
     if not shba_key:
         cand = row.get("beneficiary") or row.get("description") or ""
         shba_key = normalize_shba(cand) or shba_from_text(cand)
     if shba_key:
-        return "shba:" + shba_key
+        key = "shba:" + shba_key
+        if excel_groups and key in excel_groups:
+            return key
+        if acct_to_key:
+            part = _iban_account_part(shba_key)
+            if part and part in acct_to_key:
+                return acct_to_key[part]
+        return key
+    if acct_to_key:
+        text = normalize_digits(" ".join(
+            str(row.get(f) or "") for f in ("beneficiary", "description", "account_code")))
+        for run in re.findall(r"\d+", text):
+            part = run.lstrip("0")
+            if part and part in acct_to_key:
+                return acct_to_key[part]
     name = (row.get("beneficiary") or "").strip() or (row.get("description") or "").strip()
     return ("name:" + name) if name else None
-
 
 def match_payments(excel_rows: list[dict], pdf_input,
                    sources: list[dict] | None = None,
@@ -494,15 +509,24 @@ def match_payments(excel_rows: list[dict], pdf_input,
     # شبای گیرنده‌ی جزو حساب‌های خودمان → انتقالی، وگرنه پرداخت.
     own_keys = _own_account_keys(company_accounts)
 
-    # ---- تجمیع اکسل بر اساس شبا --------------------------------------------
+    # ---- تجمیع اکسل بر اساس شبا / شماره حساب طرف مقابل ----------------------
+    # کلید گروه اکسل: شبای کامل اگر معتبر باشد؛ وگرنه شماره حساب داخلی طرف
+    # مقابل (مثل 0116585271001 در دفتر ملت)؛ وگرنه نام. ردیف PDF ممکن است
+    # همان حساب را به‌صورت شبا بدهد (IR94019...116585271001)؛ جزء حساب شبا
+    # با شماره حساب داخلی اکسل یکی است و با acct_to_key به هم وصل می‌شوند.
+    def _excel_key(r):
+        if r["shba_key"]:
+            return "shba:" + r["shba_key"]
+        _raw_digits = re.sub(r"\D", "", normalize_digits(str(r.get("counterparty_account_raw") or "")))
+        if 8 <= len(_raw_digits) <= 19 and _raw_digits.lstrip("0"):
+            return "acct:" + _raw_digits.lstrip("0")
+        if r["counterparty_name"]:
+            return "name:" + r["counterparty_name"]
+        return f"row:{r['excel_row']}"
+
     excel_groups: dict[str, dict] = {}
     for row in excel_rows:
-        if row["shba_key"]:
-            key = "shba:" + row["shba_key"]
-        elif row["counterparty_name"]:
-            key = "name:" + row["counterparty_name"]
-        else:
-            key = f"row:{row['excel_row']}"
+        key = _excel_key(row)
         group = excel_groups.setdefault(key, {
             "key": key, "shba_key": row["shba_key"],
             "shba_display": row["shba_display"],
@@ -511,6 +535,24 @@ def match_payments(excel_rows: list[dict], pdf_input,
         })
         group["amount"] += row["amount"]
         group["rows"].append(row)
+
+    # نگاشت جزء حساب (بدون صفرهای اول) -> کلید گروه اکسل؛ اول شباهای کامل،
+    # بعد شماره حساب‌های داخلی، تا مسیر PDF دارای شبا به گروه اکسل وصل شود.
+    acct_to_key: dict[str, str] = {}
+    for row in excel_rows:
+        if row["shba_key"]:
+            _p = _iban_account_part(row["shba_key"])
+            if _p:
+                acct_to_key.setdefault(_p, "shba:" + row["shba_key"])
+    for row in excel_rows:
+        _k = _excel_key(row)
+        if _k.startswith("acct:"):
+            acct_to_key.setdefault(_k[5:], _k)
+    # نگاشت نام طرف مقابل -> کلید گروه اکسل (برای ردیف PDF که فقط نام دارد)
+    name_to_key: dict[str, str] = {}
+    for row in excel_rows:
+        if row["counterparty_name"]:
+            name_to_key.setdefault(row["counterparty_name"], _excel_key(row))
 
     # ---- اولویت شماره دستور پرداخت در شرح/سند (همه بانک‌ها) -------------------
     # قاعده: اگر مبلغ یک ردیف بدهکار PDF با مبلغ یک دستور پرداخت اکسل
@@ -571,7 +613,13 @@ def match_payments(excel_rows: list[dict], pdf_input,
                 row["shba_key"] = _orow["shba_key"]
                 row["shba_display"] = _orow.get("shba_display") or ("IR" + _orow["shba_key"])
             elif _orow.get("counterparty_name"):
-                row["beneficiary"] = _orow["counterparty_name"]
+                _raw_digits = re.sub(r"\D", "", normalize_digits(str(_orow.get("counterparty_account_raw") or "")))
+                if 8 <= len(_raw_digits) <= 19 and _raw_digits.lstrip("0"):
+                    # گروه اکسل با کلید شماره حساب داخلی است؛ ذینفع را همان
+                    # شماره حساب می‌گذاریم تا گروه‌بندی PDF به آن وصل شود.
+                    row["beneficiary"] = str(_orow.get("counterparty_account_raw") or _orow["counterparty_name"])
+                else:
+                    row["beneficiary"] = _orow["counterparty_name"]
                 row["shba_key"] = ""
                 row["shba_display"] = ""
 
@@ -585,7 +633,7 @@ def match_payments(excel_rows: list[dict], pdf_input,
         row_cat = _row_category(row, own_keys)
         if row_cat != "fee" and row.get("_order_forced"):
             row_cat = None
-        elif row_cat == "transfer" and _pdf_excel_key(row) in excel_groups:
+        elif row_cat == "transfer" and _pdf_excel_key(row, excel_groups, acct_to_key) in excel_groups:
             # در اکسل برای همین شبا/نام دستور پرداخت ثبت شده → پرداخت
             # انجام‌شده است و وارد تطبیق می‌شود، حتی اگر گیرنده جزو
             # حساب‌های خودمان باشد یا نوع تراکنش «انتقال» باشد.
@@ -636,19 +684,34 @@ def match_payments(excel_rows: list[dict], pdf_input,
             # سازگاری با ردیف‌هایی که مستقیم پاس داده شده‌اند
             cand = row.get("beneficiary") or row.get("description") or ""
             shba_key = normalize_shba(cand) or shba_from_text(cand)
-        if shba_key:
+        key = None
+        if shba_key and ("shba:" + shba_key) in excel_groups:
             key = "shba:" + shba_key
+        elif shba_key and _iban_account_part(shba_key) in acct_to_key:
+            key = acct_to_key[_iban_account_part(shba_key)]
+        if key is None:
+            _akey = _pdf_excel_key(row, excel_groups, acct_to_key)
+            if _akey is not None and not _akey.startswith("name:"):
+                key = _akey
+        if key is None and shba_key:
+            key = "shba:" + shba_key
+        if shba_key:
             display = row.get("shba_display") or _display_for_shba(
                 row.get("beneficiary"), shba_key)
+        elif key in excel_groups and excel_groups[key]["shba_display"]:
+            display = excel_groups[key]["shba_display"]
         else:
+            display = ""
+        if key is None:
             # بدهکار بدون شبا (کارمزد، بورس، انتقال بین حساب‌ها و...) — با نام/شرح
             name = (row.get("beneficiary") or "").strip()
             if not name:
                 name = (row.get("description") or "").strip()
             if not name:
                 name = f"{row.get('bank_name') or 'PDF'} ردیف {row.get('row_no') or '?'}"
-            key = "name:" + name
-            display = ""
+            key = name_to_key.get(name) or ("name:" + name)
+            if not display and key in excel_groups:
+                display = excel_groups[key]["shba_display"]
         group = pdf_groups.setdefault(key, {
             "key": key, "shba_key": shba_key,
             "shba_display": display,
@@ -808,12 +871,7 @@ def match_payments(excel_rows: list[dict], pdf_input,
 
     # ---- وضعیت تک‌تک اقلام دستور پرداخت اکسل --------------------------------
     for row in excel_rows:
-        if row["shba_key"]:
-            key = "shba:" + row["shba_key"]
-        elif row["counterparty_name"]:
-            key = "name:" + row["counterparty_name"]
-        else:
-            key = f"row:{row['excel_row']}"
+        key = _excel_key(row)
         group_pdf = pdf_groups[key]["amount"] if key in pdf_groups else 0
         group_excel = excel_groups[key]["amount"] if key in excel_groups else row["amount"]
         if id(row) in matched_excel_ids:
