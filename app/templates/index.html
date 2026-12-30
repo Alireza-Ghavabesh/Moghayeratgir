@@ -801,6 +801,15 @@
         };
 
         const TABLE_SORTS = (TABLE_VIEW && TABLE_VIEW.sorts) || {};
+        Object.keys(TABLE_SORTS).forEach(function (t) {
+            const s = TABLE_SORTS[t];
+            if (s && Array.isArray(s.keys)) return;
+            if (s && s.field) {
+                TABLE_SORTS[t] = { keys: [{ field: s.field, dir: s.dir === -1 ? -1 : 1 }] };
+            } else {
+                delete TABLE_SORTS[t];
+            }
+        });
         const NUMERIC_SORT_FIELDS = {
             pdf_amount: 1, excel_amount: 1, difference: 1, amount: 1,
             debit: 1, credit: 1, excel_row: 1, payment_order_no: 1, serial: 1,
@@ -832,20 +841,31 @@
                 .toLowerCase();
         }
 
-        function sortedRows(table, rows) {
+        function sortKeysFor(table) {
             const s = TABLE_SORTS[table];
-            if (!s || !s.field || !rows || !rows.length) return rows || [];
-            const field = s.field;
-            const dir = s.dir === -1 ? -1 : 1;
-            const numeric = !!NUMERIC_SORT_FIELDS[field];
+            if (!s) return [];
+            if (Array.isArray(s.keys)) return s.keys;
+            if (s.field) return [{ field: s.field, dir: s.dir === -1 ? -1 : 1 }];
+            return [];
+        }
+
+        function sortedRows(table, rows) {
+            const keys = sortKeysFor(table);
+            if (!keys.length || !rows || !rows.length) return rows || [];
             return rows.slice().sort(function (a, b) {
-                if (numeric) {
-                    return ((Number(a[field]) || 0) - (Number(b[field]) || 0)) * dir;
+                for (let i = 0; i < keys.length; i++) {
+                    const k = keys[i];
+                    const dir = k.dir === -1 ? -1 : 1;
+                    let c = 0;
+                    if (NUMERIC_SORT_FIELDS[k.field]) {
+                        c = (Number(a[k.field]) || 0) - (Number(b[k.field]) || 0);
+                    } else {
+                        const ta = normSortText(a[k.field]);
+                        const tb = normSortText(b[k.field]);
+                        c = ta < tb ? -1 : (tb < ta ? 1 : 0);
+                    }
+                    if (c) return c * dir;
                 }
-                const ta = normSortText(a[field]);
-                const tb = normSortText(b[field]);
-                if (ta < tb) return -dir;
-                if (tb < ta) return dir;
                 return 0;
             });
         }
@@ -856,7 +876,7 @@
                 if (!tbl) return;
                 const inp0 = tbl.querySelector('.col-filter');
                 if (!inp0) return;
-                const s = TABLE_SORTS[inp0.dataset.table];
+                const keys = sortKeysFor(inp0.dataset.table);
                 let ind = th.querySelector('.sort-ind');
                 if (!ind) {
                     ind = document.createElement('span');
@@ -865,10 +885,15 @@
                 }
                 const fieldInp = th.cellIndex > 0
                     ? tbl.querySelectorAll('.col-filter')[th.cellIndex - 1] : null;
-                const active = !!(s && fieldInp && s.field === fieldInp.dataset.field);
-                th.classList.toggle('sorted-asc', active && s.dir !== -1);
-                th.classList.toggle('sorted-desc', active && s.dir === -1);
-                ind.textContent = active ? (s.dir === -1 ? ' ▼' : ' ▲') : '';
+                const keyIdx = fieldInp
+                    ? keys.findIndex(function (k) { return k.field === fieldInp.dataset.field; }) : -1;
+                const active = keyIdx >= 0;
+                th.classList.toggle('sorted-asc', active && keys[keyIdx].dir !== -1);
+                th.classList.toggle('sorted-desc', active && keys[keyIdx].dir === -1);
+                ind.textContent = active
+                    ? ((keys[keyIdx].dir === -1 ? ' ▼' : ' ▲') + (keys.length > 1 ? String(keyIdx + 1) : ''))
+                    : '';
+                th.title = active ? ('مرتب‌سازی — اولویت ' + (keyIdx + 1)) : 'مرتب‌سازی ستون';
             });
         }
 
@@ -890,9 +915,14 @@
                     if (!inp) return;
                     const table = inp.dataset.table;
                     const field = inp.dataset.field;
-                    const cur = TABLE_SORTS[table];
-                    const dir = (cur && cur.field === field && cur.dir !== -1) ? -1 : 1;
-                    TABLE_SORTS[table] = { field: field, dir: dir };
+                    const keys = sortKeysFor(table).slice();
+                    const found = keys.find(function (k) { return k.field === field; });
+                    if (found) {
+                        found.dir = found.dir === -1 ? 1 : -1;
+                    } else {
+                        keys.push({ field: field, dir: 1 });
+                    }
+                    TABLE_SORTS[table] = { keys: keys };
                     refreshSortIndicators();
                     saveTableView({ sorts: TABLE_SORTS });
                     rerenderCurrentTables();

@@ -228,13 +228,22 @@ def _clean_table_view_patch(patch: dict) -> dict:
     if isinstance(sorts, dict):
         clean_sorts = {}
         for table, val in sorts.items():
-            if table in _TABLE_VIEW_TABLES and isinstance(val, dict):
-                field = str(val.get("field") or "")[:60]
-                if field and re.fullmatch(r"[A-Za-z0-9_]+", field):
-                    clean_sorts[table] = {
-                        "field": field,
-                        "dir": -1 if val.get("dir") in (-1, "-1") else 1,
-                    }
+            if table not in _TABLE_VIEW_TABLES or not isinstance(val, dict):
+                continue
+            raw_keys = val.get("keys")
+            items = raw_keys if isinstance(raw_keys, list) else [val]
+            keys = []
+            seen = set()
+            for item in items[:11]:
+                if not isinstance(item, dict):
+                    continue
+                field = str(item.get("field") or "")[:60]
+                if field and field not in seen and re.fullmatch(r"[A-Za-z0-9_]+", field):
+                    seen.add(field)
+                    keys.append({"field": field,
+                                 "dir": -1 if item.get("dir") in (-1, "-1") else 1})
+            if keys:
+                clean_sorts[table] = {"keys": keys}
         out["sorts"] = clean_sorts
     filters = patch.get("filters") if isinstance(patch, dict) else None
     if isinstance(filters, dict):
@@ -257,7 +266,7 @@ def _clean_table_view_patch(patch: dict) -> dict:
 async def settings_table_view(request: Request):
     """ذخیرهٔ نمای جدول‌های نتیجه (مرتب‌سازی ستون‌ها و فیلترها) در دیتابیس.
 
-    بدنه: ``{"sorts": {"comparison": {"field": "pdf_amount", "dir": -1}},
+    بدنه: ``{"sorts": {"comparison": {"keys": [{"field": "pdf_amount", "dir": -1}]}},
     "filters": {"comparison": {"status_label": "..."}}}`` — هر بخش اگر
     فرستاده شود جایگزین قبلی می‌شود. صفحهٔ اصلی آن را هنگام بارگذاری به
     جدول‌های تازه می‌آورد.
