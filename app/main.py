@@ -205,6 +205,13 @@ async def settings_delete_account(bank_code: str = Form(...),
         f"/settings?msg={quote('شماره حساب حذف شد')}", status_code=303)
 
 
+@app.get("/documentation", response_class=HTMLResponse)
+async def docs_page(request: Request):
+    """مستندات برنامه: روش تشخیص/استخراج/تطبیق هر بانک (صفحه ایستا)."""
+    banks = [{"code": a.code, "name_fa": a.name_fa} for a in BANKS.values()]
+    return templates.TemplateResponse(request, "docs.html", {"banks": banks})
+
+
 @app.get("/history", response_class=HTMLResponse)
 async def history(request: Request):
     conn = get_connection()
