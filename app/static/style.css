@@ -1415,20 +1415,24 @@ main.container, .container { animation: fade 0.4s ease-out both; }
     .settings-intro { padding: 14px 16px; }
 }
 
-/* result tables: fit width, tidy (no horizontal scroll), glass filter header */
-.result-table { table-layout: fixed; width: 100%; }
-.result-table th { white-space: normal; }
-.result-table th, .result-table td {
-    padding: 7px 8px;
-    font-size: 0.8rem;
-    line-height: 1.55;
-    overflow-wrap: anywhere;
-    word-break: break-word;
+/* result tables: horizontal scroll stays INSIDE the table frame, glass filter header.
+   Column widths follow content (min-widths 760/960px defined on .result-table above);
+   when the frame is narrower than the table, only the frame scrolls — never the page. */
+.table-scroll {
+    overflow-x: auto;
+    overflow-y: hidden;
+    max-width: 100%;
+    min-width: 0;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(14, 165, 233, 0.45) rgba(255, 255, 255, 0.35);
 }
-.result-table td.num { font-size: 0.74rem; }
-.result-table .badge { white-space: normal; line-height: 1.45; }
-.result-table .pdf-open-btn { white-space: normal; }
-.table-scroll { overflow-x: hidden; }
+.table-scroll::-webkit-scrollbar { height: 10px; }
+.table-scroll::-webkit-scrollbar-thumb { background: rgba(14, 165, 233, 0.35); border-radius: 8px; border: 2px solid rgba(255, 255, 255, 0.5); }
+.table-scroll::-webkit-scrollbar-track { background: rgba(255, 255, 255, 0.35); }
+.table-wrap { max-width: 100%; }
+.results-block, .match-results { min-width: 0; max-width: 100%; }
+.result-table { table-layout: auto; }
 .col-filter { min-width: 0; }
 .result-table thead th {
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.6), rgba(27, 46, 89, 0.08));
